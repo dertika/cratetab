@@ -25,6 +25,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Sonst meldet sich das Programm mit der falschen Version, und
+      # cratetab-update installiert in LXC-Containern jede Nacht neu
+      - name: Tag passt zur Version in Cargo.toml
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          if [ "${GITHUB_REF_NAME}" != "v$version" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} passt nicht zu Cargo.toml (version = \"$version\"). Erst den Versions-PR mergen, dann taggen."
+            exit 1
+          fi
       - uses: docker/setup-buildx-action@v3
       # Derselbe Cross-Build wie fürs Docker-Image (gegen Debian 12 gelinkt,
       # läuft daher auf Debian 12 und 13)
