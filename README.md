@@ -251,9 +251,18 @@ im vzdump enthalten.
 Ein Git-Tag `v*` startet den Workflow *Release*. Er baut die Programmdateien für amd64 und arm64
 sowie das LXC-Template, testet das Template und hängt alles an ein GitHub-Release:
 
+Reihenfolge:
+
+1. Version in `Cargo.toml` anheben (z. B. `0.2.2`, `Cargo.lock` mit `cargo update -w`), per PR nach `main`
+2. **Danach** den Tag auf `main` setzen, im Browser unter *Releases → Draft a new release* oder so:
+
 ```sh
-git tag v0.1.0 && git push origin v0.1.0
+git tag v0.2.2 && git push origin v0.2.2
 ```
+
+Passt der Tag nicht zur Version in `Cargo.toml`, bricht der Workflow ab. Sonst würde sich das
+Programm mit der alten Version melden, und `cratetab-update` würde es in LXC-Containern jede
+Nacht erneut installieren.
 
 ## Reverse Proxy mit HTTPS
 
