@@ -36,6 +36,13 @@ month-12 = Dezember
 
 app-name = Crate Tab
 app-tagline = Die Getränkekasse für euren Verein – geschrieben in Rust 🦀
+
+# „?“ neben dem Titel: Erklärung des Namens
+name-info-button = Woher kommt der Name?
+name-info-title = Woher kommt der Name „Crate Tab“?
+name-info-crate = Crate ist die Kiste, die Getränkekiste. In Rust heißen Programmpakete ebenfalls „crates“. Daher die Krabbe im Logo: Ferris, das Maskottchen von Rust.
+name-info-tab = Tab ist im Englischen der Deckel, die laufende Rechnung, wie in „Schreib’s mir auf den Deckel“. Zusammen also: der Deckel an der Getränkekiste.
+name-info-close = Schließen
 language-switch = Sprache wählen
 back = Zurück
 cancel = Abbrechen

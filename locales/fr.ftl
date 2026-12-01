@@ -28,6 +28,13 @@ month-12 = décembre
 
 app-name = Crate Tab
 app-tagline = La caisse à boissons de votre association – écrite en Rust 🦀
+
+# « ? » à côté du titre : origine du nom
+name-info-button = D’où vient ce nom ?
+name-info-title = D’où vient le nom « Crate Tab » ?
+name-info-crate = Une « crate », c’est la caisse, le casier de boissons. En Rust, les paquets de code s’appellent aussi des « crates ». D’où le crabe du logo : Ferris, la mascotte de Rust.
+name-info-tab = Un « tab », c’est l’ardoise, la note qui court, comme dans « mets-le sur mon ardoise ». Ensemble : l’ardoise du casier de boissons.
+name-info-close = Fermer
 language-switch = Choisir la langue
 back = Retour
 cancel = Annuler
