@@ -373,6 +373,45 @@ main {
 .deposit-custom summary::-webkit-details-marker { display: none; }
 .deposit-custom form { max-width: 360px; margin-top: 12px; display: grid; gap: 10px; }
 
+/* Buchungsverlauf (Kiosk) */
+.history { margin-top: 32px; }
+.history > .btn { margin-top: 12px; }
+.history-list {
+  list-style: none; margin: 0; padding: 0;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+}
+.history-row {
+  display: grid; grid-template-columns: auto 1fr auto; gap: 4px 16px; align-items: baseline;
+  padding: 10px 16px; border-top: 1px solid var(--border);
+}
+.history-row:first-child { border-top: 0; }
+.history-when { color: var(--muted); font-size: .9rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.history-what { min-width: 0; overflow-wrap: anywhere; }
+.history-detail { display: block; color: var(--muted); font-size: .85rem; }
+.history-tag {
+  font-size: .75rem; color: var(--muted); border: 1px solid var(--border);
+  border-radius: 999px; padding: 0 8px; margin-left: 6px; white-space: nowrap;
+}
+.history-row.reversed .history-amount { text-decoration: line-through; color: var(--muted); }
+.history-row.reversal { color: var(--muted); }
+.history-amount { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; text-align: right; }
+.history-amount.neg { color: var(--neg); }
+.history-amount.pos { color: #2e7d32; }
+@media (prefers-color-scheme: dark) { .history-amount.pos { color: #8fd49a; } }
+.card.history-month { padding: 0; margin-bottom: 12px; overflow: hidden; }
+details.card.history-month > summary {
+  margin: 0;
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px;
+  padding: 16px; cursor: pointer; min-height: 56px; align-items: center;
+}
+.history-month-name { font-weight: 700; font-size: 1.15rem; }
+.history-month-sums { color: var(--muted); font-size: .92rem; }
+.history-month .history-list { border: 0; border-radius: 0; border-top: 1px solid var(--border); }
+@media (max-width: 520px) {
+  .history-row { grid-template-columns: 1fr auto; }
+  .history-when { grid-column: 1 / -1; }
+}
+
 .amount-input, .pin-input {
   width: 100%;
   min-height: 60px;

@@ -4,8 +4,9 @@
 //! eingeben → Artikel antippen oder Barcode scannen. Nach Inaktivität springt
 //! das Gerät (per JavaScript) zurück zur Startseite; dort wird die Sitzung beendet.
 //!
-//! Buchungen werden per htmx abgeschickt. Die Antwort ist nur der Statusbereich
-//! (Guthaben, Meldung, „Rückgängig“-Knopf), der auf der Seite ersetzt wird.
+//! Buchungen werden per htmx abgeschickt. Die Antwort ist der Statusbereich
+//! (Guthaben, Meldung, „Rückgängig“-Knopf), der auf der Seite ersetzt wird, und
+//! per „out-of-band“-Swap die Liste der letzten Buchungen unten auf der Seite.
 
 use askama::Template;
 use axum::{
@@ -24,7 +25,7 @@ use super::{AppError, AppState, PageCtx, render};
 use crate::{
     articles::{self, Article},
     i18n::Translator,
-    ledger::{self, LedgerError, TxKind},
+    ledger::{self, HistoryEntry, LedgerError, TxKind},
     money,
     sessions::{self, Owner},
     users::{self, PinCheck, User, UserError},
@@ -43,6 +44,7 @@ pub fn routes() -> Router<AppState> {
         .route("/u/{id}/scan", post(scan))
         .route("/u/{id}/deposit", post(deposit))
         .route("/u/{id}/undo", post(undo))
+        .route("/u/{id}/history", get(history))
         .route("/u/{id}/settings", get(settings))
         .route("/u/{id}/settings/pin", post(settings_pin))
         .route("/u/{id}/settings/language", post(settings_language))
@@ -391,14 +393,80 @@ struct UserTemplate {
     status: StatusView,
     presets: Vec<Preset>,
     max_deposit_cents: i64,
+    recent: Vec<HistoryRow>,
+    history_oob: bool,
 }
 
+/// Antwort nach einer Buchung: Statusbereich und (out-of-band) letzte Buchungen.
 #[derive(Template)]
-#[template(path = "kiosk/status.html")]
+#[template(path = "kiosk/status_update.html")]
 struct StatusTemplate {
     ctx: PageCtx,
     user: User,
     status: StatusView,
+    recent: Vec<HistoryRow>,
+    history_oob: bool,
+}
+
+/// Wie viele Buchungen unten auf der Benutzerseite stehen
+const RECENT_COUNT: i64 = 10;
+
+/// Eine Buchung, fertig für die Anzeige im Kiosk.
+pub struct HistoryRow {
+    pub when: String,
+    pub label: String,
+    /// Zusatz, z. B. die Begründung einer Korrektur
+    pub detail: Option<String>,
+    pub amount_cents: i64,
+    pub is_reversed: bool,
+    pub is_reversal: bool,
+}
+
+impl HistoryRow {
+    fn new(t: &Translator, e: &HistoryEntry) -> HistoryRow {
+        let what = |kind: TxKind, article: &Option<String>| match (kind, article) {
+            (TxKind::Purchase, Some(name)) if !name.is_empty() => name.clone(),
+            (kind, _) => t.t(kind_key(kind)),
+        };
+        let label = match e.kind {
+            TxKind::Reversal => t.t1(
+                "history-reversal-of",
+                "what",
+                what(e.effective_kind(), &e.reversed_article_name),
+            ),
+            kind => what(kind, &e.article_name),
+        };
+        let detail = match e.kind {
+            TxKind::Correction => e.note.clone().filter(|n| !n.trim().is_empty()),
+            _ => None,
+        };
+        HistoryRow {
+            when: t.datetime(&e.created_at),
+            label,
+            detail,
+            amount_cents: e.amount_cents,
+            is_reversed: e.is_reversed,
+            is_reversal: e.kind == TxKind::Reversal,
+        }
+    }
+}
+
+fn kind_key(kind: TxKind) -> &'static str {
+    match kind {
+        TxKind::Purchase => "tx-kind-purchase",
+        TxKind::Deposit => "tx-kind-deposit",
+        TxKind::Correction => "tx-kind-correction",
+        TxKind::Reversal => "tx-kind-reversal",
+    }
+}
+
+async fn recent_rows(
+    state: &AppState,
+    t: &Translator,
+    user_id: i64,
+) -> Result<Vec<HistoryRow>, AppError> {
+    let entries = ledger::user_history(&state.pool, user_id, Some(RECENT_COUNT)).await?;
+    Ok(entries.iter().map(|e| HistoryRow::new(t, e)).collect())
 }
 
 /// Baut den Statusbereich aus dem aktuellen Datenbankstand.
@@ -458,6 +526,7 @@ async fn user_page(
         .with_idle(state.settings().idle_timeout_secs);
     let articles = articles::list_active(&state.pool, ctx.t.lang()).await?;
     let status = status_view(&state, &ctx.t, id, None).await?;
+    let recent = recent_rows(&state, &ctx.t, id).await?;
     let presets = state
         .settings()
         .deposit_presets_cents
@@ -474,6 +543,8 @@ async fn user_page(
         status,
         presets,
         max_deposit_cents: state.settings().max_deposit_cents,
+        recent,
+        history_oob: false,
     })?
     .into_response())
 }
@@ -486,7 +557,15 @@ async fn respond_status(
     flash: Flash,
 ) -> Result<Response, AppError> {
     let status = status_view(state, &ctx.t, user.id, Some(flash)).await?;
-    Ok(render(&StatusTemplate { ctx, user, status })?.into_response())
+    let recent = recent_rows(state, &ctx.t, user.id).await?;
+    Ok(render(&StatusTemplate {
+        ctx,
+        user,
+        status,
+        recent,
+        history_oob: true,
+    })?
+    .into_response())
 }
 
 /// Übersetzt Buchungsfehler in eine verständliche Meldung.
@@ -671,6 +750,76 @@ async fn render_settings(
         .for_user(&user, &state.locales)
         .with_idle(state.settings().idle_timeout_secs * 2);
     Ok(render(&SettingsTemplate { ctx, user, message })?.into_response())
+}
+
+// ---------------------------------------------------------------------------
+// Alle Buchungen, nach Monat gruppiert
+// ---------------------------------------------------------------------------
+
+/// Buchungen eines Monats mit Summen.
+pub struct MonthGroup {
+    pub label: String,
+    pub rows: Vec<HistoryRow>,
+    /// Ausgegeben für Käufe (abzüglich stornierter Käufe), positiv
+    pub spent_cents: i64,
+    /// Aufgeladen (abzüglich stornierter Aufladungen)
+    pub deposited_cents: i64,
+}
+
+/// Gruppiert Buchungen (neueste zuerst) nach Monat in Ortszeit.
+fn group_by_month(t: &Translator, entries: &[HistoryEntry]) -> Vec<MonthGroup> {
+    let mut groups: Vec<(Option<(i32, u32)>, MonthGroup)> = Vec::new();
+    for e in entries {
+        let key = t.local_month(&e.created_at);
+        if groups.last().is_none_or(|(k, _)| *k != key) {
+            let label = match key {
+                Some((y, m)) => t.month_name(y, m),
+                None => "?".to_string(),
+            };
+            groups.push((
+                key,
+                MonthGroup {
+                    label,
+                    rows: Vec::new(),
+                    spent_cents: 0,
+                    deposited_cents: 0,
+                },
+            ));
+        }
+        let (_, g) = groups.last_mut().expect("eben angelegt");
+        match e.effective_kind() {
+            TxKind::Purchase => g.spent_cents -= e.amount_cents,
+            TxKind::Deposit => g.deposited_cents += e.amount_cents,
+            TxKind::Correction | TxKind::Reversal => {}
+        }
+        g.rows.push(HistoryRow::new(t, e));
+    }
+    groups.into_iter().map(|(_, g)| g).collect()
+}
+
+#[derive(Template)]
+#[template(path = "kiosk/history.html")]
+struct HistoryTemplate {
+    ctx: PageCtx,
+    user: User,
+    months: Vec<MonthGroup>,
+}
+
+async fn history(
+    State(state): State<AppState>,
+    ctx: PageCtx,
+    jar: CookieJar,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Result<Response, AppError> {
+    let user = guard!(state, jar, headers, id);
+    // Etwas mehr Zeit zum Lesen
+    let ctx = ctx
+        .for_user(&user, &state.locales)
+        .with_idle(state.settings().idle_timeout_secs * 2);
+    let entries = ledger::user_history(&state.pool, id, None).await?;
+    let months = group_by_month(&ctx.t, &entries);
+    Ok(render(&HistoryTemplate { ctx, user, months })?.into_response())
 }
 
 async fn settings(

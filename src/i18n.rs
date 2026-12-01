@@ -465,6 +465,21 @@ impl Translator {
         self.format_time(ts.as_ref(), &self.locale().date_format)
     }
 
+    /// Jahr und Monat eines Zeitstempels in Ortszeit (für die Gruppierung nach Monat).
+    pub fn local_month(&self, ts: impl AsRef<str>) -> Option<(i32, u32)> {
+        use chrono::Datelike;
+        let local = db::parse_db_time(ts.as_ref())?.with_timezone(&self.locales.timezone);
+        Some((local.year(), local.month()))
+    }
+
+    /// Monat in der Sprache, z. B. „November 2026“.
+    pub fn month_name(&self, year: i32, month: u32) -> String {
+        let mut args = FluentArgs::new();
+        args.set("month", self.t(&format!("month-{month}")));
+        args.set("year", year.to_string());
+        self.ta("fmt-month", Some(&args))
+    }
+
     fn format_time(&self, ts: &str, fmt: &str) -> String {
         match db::parse_db_time(ts) {
             Some(t) => t

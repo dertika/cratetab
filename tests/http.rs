@@ -240,6 +240,32 @@ async fn kiosk_purchase_flow_with_pin() {
     .await;
     assert!(r.body.contains("Buchung storniert"));
     assert!(r.body.contains("3,50 €"));
+    // Die Antwort ersetzt auch die letzten Buchungen (out-of-band)
+    assert!(
+        r.body
+            .contains(r#"id="history" class="history" hx-swap-oob="true""#),
+        "{}",
+        r.body
+    );
+    assert!(r.body.contains("Storno: Mate"));
+    assert!(r.body.contains("storniert"));
+
+    // Benutzerseite: letzte Buchungen und Link auf alle
+    let r = send(&app, get(&format!("/u/{}", user.id), Some(&cookie))).await;
+    assert!(r.body.contains("Letzte Buchungen"));
+    assert!(r.body.contains(&format!("/u/{}/history", user.id)));
+    assert!(!r.body.contains("hx-swap-oob"));
+    assert_eq!(r.body.matches(r#"<li class="history-row"#).count(), 4);
+
+    // Alle Buchungen: nur mit Sitzung
+    let r = send(&app, get(&format!("/u/{}/history", user.id), None)).await;
+    assert_eq!(r.location, Some(format!("/u/{}/pin", user.id)));
+    let r = send(&app, get(&format!("/u/{}/history", user.id), Some(&cookie))).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(r.body.contains("Alle Buchungen – Ben"));
+    // Zwei Käufe, einer storniert: ausgegeben 1,50 €
+    assert!(r.body.contains("Ausgegeben 1,50 €"), "{}", r.body);
+    assert!(r.body.contains("Aufgeladen 5,00 €"));
 
     // Startseite beendet die Sitzung
     send(&app, get("/", Some(&cookie))).await;
@@ -739,4 +765,63 @@ async fn admin_settings_apply_immediately() {
     assert_eq!(r.status, StatusCode::SEE_OTHER);
     let r = send(&app, get("/", None)).await;
     assert!(r.body.contains("Testverein"));
+}
+
+#[tokio::test]
+async fn kiosk_history_grouped_by_month() {
+    use cratetab::ledger::{self, ImportedTx, TxKind};
+
+    let (app, state) = app().await;
+    let user = users::create(&state.pool, "Emma", None).await.unwrap();
+    let book = |amount: i64, kind: TxKind, name: Option<&'static str>, at: &str| ImportedTx {
+        user_id: user.id,
+        amount_cents: amount,
+        kind,
+        article_id: None,
+        article_name: name,
+        note: None,
+        created_at: at.to_string(),
+        legacy_id: None,
+    };
+    let mut conn = state.pool.acquire().await.unwrap();
+    for tx in [
+        book(2000, TxKind::Deposit, None, "2026-10-02T18:00:00Z"),
+        book(-150, TxKind::Purchase, Some("Mate"), "2026-10-02T18:05:00Z"),
+        // 23:30 UTC am 31.10. ist in Berlin schon der 1. November
+        book(-200, TxKind::Purchase, Some("Bier"), "2026-10-31T23:30:00Z"),
+        book(
+            -120,
+            TxKind::Purchase,
+            Some("Wasser"),
+            "2026-11-20T19:00:00Z",
+        ),
+    ] {
+        ledger::record_imported(&mut conn, tx).await.unwrap();
+    }
+    drop(conn);
+
+    // Ohne PIN direkt erreichbar
+    let r = send(&app, get(&format!("/u/{}/history", user.id), None)).await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.location);
+    let nov = r.body.find("November 2026").expect("November");
+    let oct = r.body.find("Oktober 2026").expect("Oktober");
+    assert!(nov < oct, "neuester Monat zuerst");
+    let (november, october) = r.body.split_at(oct);
+    assert!(november[nov..].contains("Bier") && november.contains("Wasser"));
+    assert!(november.contains("Ausgegeben 3,20 €"), "{november}");
+    assert!(november.contains("Aufgeladen 0,00 €"));
+    assert!(october.contains("Mate") && !october.contains("Bier"));
+    assert!(october.contains("Ausgegeben 1,50 €"));
+    assert!(october.contains("Aufgeladen 20,00 €"));
+    // Nur der neueste Monat ist aufgeklappt
+    assert_eq!(r.body.matches("history-month\" open").count(), 1);
+
+    // Englisch
+    let mut req = get(&format!("/u/{}/history", user.id), None);
+    req.headers_mut()
+        .insert(header::ACCEPT_LANGUAGE, "en".parse().unwrap());
+    let r = send(&app, req).await;
+    assert!(r.body.contains("November 2026") && r.body.contains("October 2026"));
+    assert!(r.body.contains("Spent €3.20"), "{}", r.body);
+    assert!(r.body.contains("Topped up €20.00"));
 }

@@ -1,0 +1,11 @@
+{#- Letzte Buchungen unten auf der Benutzerseite. Nach einer Buchung per hx-swap-oob ersetzt. -#}
+<section id="history" class="history"{% if history_oob %} hx-swap-oob="true"{% endif %}>
+  <h2>{{ ctx.t.t("history-recent-title") }}</h2>
+  {%- if recent.is_empty() %}
+  <p class="empty">{{ ctx.t.t("history-empty") }}</p>
+  {%- else %}
+  {%- let rows = recent %}
+  {% include "kiosk/history_rows.html" %}
+  <a href="/u/{{ user.id }}/history" class="btn btn-secondary">{{ ctx.t.t("history-show-all") }}</a>
+  {%- endif %}
+</section>
