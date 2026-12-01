@@ -102,6 +102,33 @@ main {
 .brand-name { font-weight: 800; font-size: 1.3rem; letter-spacing: .01em; }
 .brand-tagline { font-size: .8rem; color: var(--muted); }
 
+/* „?“ neben dem Titel: Woher kommt der Name? (natives Popover, ohne JavaScript) */
+.name-help {
+  flex: none;
+  width: 32px; height: 32px; margin-left: -6px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  font: inherit; font-weight: 700; font-size: .95rem;
+  cursor: pointer;
+}
+.name-help:hover, .name-help:focus-visible { color: var(--text); border-color: var(--primary); }
+.name-info {
+  max-width: min(440px, calc(100vw - 32px));
+  margin: 88px auto auto;
+  padding: 20px 22px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+.name-info::backdrop { background: rgb(0 0 0 / 30%); }
+.name-info p { margin: 0 0 12px; line-height: 1.45; }
+.name-info-title { font-weight: 800; font-size: 1.15rem; }
+.name-info .btn { margin-top: 4px; }
+
 .club-name {
   font-weight: 600;
   padding: 4px 12px;

@@ -27,6 +27,8 @@
         <span class="brand-tagline">{{ ctx.t.t("app-tagline") }}</span>
       </span>
     </a>
+    <button type="button" class="name-help" popovertarget="name-info"
+            aria-label="{{ ctx.t.t("name-info-button") }}" title="{{ ctx.t.t("name-info-button") }}">?</button>
     <span class="club-name">{{ ctx.club_name }}</span>
     <nav class="langs" aria-label="{{ ctx.t.t("language-switch") }}">
       {%- for l in ctx.t.languages() %}
@@ -38,6 +40,12 @@
       {%- endfor %}
     </nav>
   </header>
+  <div id="name-info" class="name-info" popover>
+    <p class="name-info-title">{{ ctx.t.t("name-info-title") }}</p>
+    <p>{{ ctx.t.t("name-info-crate") }}</p>
+    <p>{{ ctx.t.t("name-info-tab") }}</p>
+    <button type="button" class="btn btn-secondary" popovertarget="name-info" popovertargetaction="hide">{{ ctx.t.t("name-info-close") }}</button>
+  </div>
   {% block nav %}{% endblock %}
   <main class="{% block main_class %}{% endblock %}">
     {% block content %}{% endblock %}

@@ -27,6 +27,13 @@ month-12 = December
 
 app-name = Crate Tab
 app-tagline = The drinks tab for your club – written in Rust 🦀
+
+# "?" next to the title: where the name comes from
+name-info-button = Where does the name come from?
+name-info-title = Where does the name “Crate Tab” come from?
+name-info-crate = A crate is the box your drinks come in. In Rust, packages of code are called “crates”, too. Hence the crab in the logo: Ferris, Rust’s mascot.
+name-info-tab = A tab is the running bill, as in “put it on my tab”. Together: the tab at the drinks crate.
+name-info-close = Close
 language-switch = Choose language
 back = Back
 cancel = Cancel
