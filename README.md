@@ -44,6 +44,8 @@ besteht aus **einer einzigen Programmdatei** mit **einer SQLite-Datei** als Date
 - Guthaben aufladen mit Schnellwahl (5/10/20 €) oder freiem Betrag (auf Vertrauensbasis:
   Geld in die Kasse legen, Betrag buchen)
 - Letzte Buchung 60 Sekunden lang rückgängig machen
+- Die letzten 10 Buchungen unten auf der eigenen Seite, dazu „Alle Buchungen“ nach Monat
+  gruppiert (aufklappbar, mit Summen „Ausgegeben“ und „Aufgeladen“ je Monat)
 - Selbst registrieren (abschaltbar), eigene PIN setzen und ändern, bevorzugte Sprache wählen
 - Nach Inaktivität automatisch zurück zur Startseite
 - Konfigurierbares Minimalguthaben (Standard: bis −10 € erlaubt)

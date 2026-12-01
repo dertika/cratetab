@@ -1,0 +1,16 @@
+{#- Buchungszeilen für „Letzte Buchungen“ und „Alle Buchungen“ (Variable: rows) -#}
+<ul class="history-list">
+  {%- for r in rows %}
+  <li class="history-row{% if r.is_reversed %} reversed{% endif %}{% if r.is_reversal %} reversal{% endif %}">
+    <span class="history-when">{{ r.when }}</span>
+    <span class="history-what">
+      {{ r.label }}
+      {%- if r.is_reversed %} <span class="history-tag">{{ ctx.t.t("history-reversed") }}</span>{% endif %}
+      {%- if let Some(d) = r.detail %}<span class="history-detail">{{ d }}</span>{% endif %}
+    </span>
+    <span class="history-amount{% if r.amount_cents < 0 %} neg{% else %} pos{% endif %}">
+      {%- if r.amount_cents > 0 %}+{% endif %}{{ ctx.t.money(r.amount_cents) -}}
+    </span>
+  </li>
+  {%- endfor %}
+</ul>

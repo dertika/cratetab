@@ -9,6 +9,20 @@ fmt-thousands-separator = {" "}
 fmt-money = { $sign }{ $amount }{" "}{ $currency }
 fmt-datetime = %d/%m/%Y %H:%M
 fmt-date = %d/%m/%Y
+# Mois et année, p. ex. « novembre 2026 »
+fmt-month = { $month } { $year }
+month-1 = janvier
+month-2 = février
+month-3 = mars
+month-4 = avril
+month-5 = mai
+month-6 = juin
+month-7 = juillet
+month-8 = août
+month-9 = septembre
+month-10 = octobre
+month-11 = novembre
+month-12 = décembre
 
 ## Général
 
@@ -83,6 +97,17 @@ deposit-submit = Recharger
 deposit-ok = { $amount } rechargé. Merci !
 undo-button = Annuler : { $what }
 undo-ok = Opération annulée ({ $amount }).
+
+## Kiosque – historique
+
+history-recent-title = Dernières transactions
+history-empty = Aucune transaction pour l’instant.
+history-show-all = Afficher toutes les transactions
+history-title = Toutes les transactions
+history-reversed = annulée
+history-reversal-of = Annulation : { $what }
+history-month-spent = Dépensé { $amount }
+history-month-deposited = Rechargé { $amount }
 
 ## Kiosque – réglages
 

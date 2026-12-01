@@ -17,6 +17,20 @@ fmt-money = { $sign }{ $amount } { $currency }
 # Datumsformate (strftime-Syntax: %d Tag, %m Monat, %Y Jahr, %H:%M Uhrzeit)
 fmt-datetime = %d.%m.%Y %H:%M
 fmt-date = %d.%m.%Y
+# Monat mit Jahr, z. B. „November 2026“
+fmt-month = { $month } { $year }
+month-1 = Januar
+month-2 = Februar
+month-3 = März
+month-4 = April
+month-5 = Mai
+month-6 = Juni
+month-7 = Juli
+month-8 = August
+month-9 = September
+month-10 = Oktober
+month-11 = November
+month-12 = Dezember
 
 ## Allgemein
 
@@ -91,6 +105,17 @@ deposit-submit = Aufladen
 deposit-ok = { $amount } aufgeladen. Danke!
 undo-button = Rückgängig: { $what }
 undo-ok = Buchung storniert ({ $amount }).
+
+## Kiosk – Buchungsverlauf
+
+history-recent-title = Letzte Buchungen
+history-empty = Noch keine Buchungen.
+history-show-all = Alle Buchungen anzeigen
+history-title = Alle Buchungen
+history-reversed = storniert
+history-reversal-of = Storno: { $what }
+history-month-spent = Ausgegeben { $amount }
+history-month-deposited = Aufgeladen { $amount }
 
 ## Kiosk – Einstellungen
 

@@ -8,6 +8,20 @@ fmt-thousands-separator = ,
 fmt-money = { $sign }{ $currency }{ $amount }
 fmt-datetime = %Y-%m-%d %H:%M
 fmt-date = %Y-%m-%d
+# Month with year, e.g. "November 2026"
+fmt-month = { $month } { $year }
+month-1 = January
+month-2 = February
+month-3 = March
+month-4 = April
+month-5 = May
+month-6 = June
+month-7 = July
+month-8 = August
+month-9 = September
+month-10 = October
+month-11 = November
+month-12 = December
 
 ## General
 
@@ -82,6 +96,17 @@ deposit-submit = Top up
 deposit-ok = { $amount } added. Thank you!
 undo-button = Undo: { $what }
 undo-ok = Booking reversed ({ $amount }).
+
+## Kiosk – transaction history
+
+history-recent-title = Recent transactions
+history-empty = No transactions yet.
+history-show-all = Show all transactions
+history-title = All transactions
+history-reversed = reversed
+history-reversal-of = Reversal: { $what }
+history-month-spent = Spent { $amount }
+history-month-deposited = Topped up { $amount }
 
 ## Kiosk – settings
 

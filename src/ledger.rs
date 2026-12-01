@@ -509,3 +509,53 @@ pub async fn repair_balances(pool: &SqlitePool) -> Result<u64> {
     .await?;
     Ok(res.rows_affected())
 }
+
+/// Eine Buchung aus Sicht des Mitglieds (Kiosk: letzte Buchungen, Verlauf).
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct HistoryEntry {
+    pub id: i64,
+    pub created_at: String,
+    pub amount_cents: i64,
+    pub kind: TxKind,
+    /// Artikelname zum Zeitpunkt der Buchung
+    pub article_name: Option<String>,
+    pub note: Option<String>,
+    /// Bei einem Storno: Art und Artikel der stornierten Buchung
+    pub reversed_kind: Option<TxKind>,
+    pub reversed_article_name: Option<String>,
+    /// Wurde diese Buchung später storniert?
+    pub is_reversed: bool,
+}
+
+impl HistoryEntry {
+    /// Art der Buchung, bei einem Storno die der stornierten Buchung
+    pub fn effective_kind(&self) -> TxKind {
+        match self.kind {
+            TxKind::Reversal => self.reversed_kind.unwrap_or(TxKind::Reversal),
+            k => k,
+        }
+    }
+}
+
+/// Buchungen eines Benutzers, neueste zuerst. `limit = None` liefert alle.
+pub async fn user_history(
+    pool: &SqlitePool,
+    user_id: i64,
+    limit: Option<i64>,
+) -> Result<Vec<HistoryEntry>> {
+    Ok(sqlx::query_as::<_, HistoryEntry>(
+        "SELECT t.id, t.created_at, t.amount_cents, t.kind, t.article_name, t.note,
+                o.kind AS reversed_kind, o.article_name AS reversed_article_name,
+                EXISTS (SELECT 1 FROM transactions r WHERE r.reverses_id = t.id) AS is_reversed
+         FROM transactions t
+         LEFT JOIN transactions o ON o.id = t.reverses_id
+         WHERE t.user_id = ?
+         ORDER BY t.created_at DESC, t.id DESC
+         LIMIT ?",
+    )
+    .bind(user_id)
+    // In SQLite bedeutet LIMIT -1 „ohne Grenze“
+    .bind(limit.unwrap_or(-1))
+    .fetch_all(pool)
+    .await?)
+}
