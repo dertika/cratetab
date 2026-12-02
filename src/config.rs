@@ -46,6 +46,78 @@ pub struct Config {
     pub seed_demo: bool,
     /// Maximale Größe eines Artikelbildes in Bytes
     pub max_image_bytes: usize,
+    /// Admin-Anmeldung über OpenID Connect (z. B. Keycloak), wenn konfiguriert
+    pub oidc: Option<OidcConfig>,
+}
+
+/// Zugangsdaten für den OIDC-Anbieter.
+#[derive(Clone)]
+pub struct OidcConfig {
+    /// Issuer, bei Keycloak `https://<host>/realms/<realm>`
+    pub issuer: String,
+    pub client_id: String,
+    pub client_secret: String,
+    /// Öffentliche Adresse von Crate Tab, z. B. `https://kasse.example.org`
+    /// (daraus wird die Redirect-URI `<url>/admin/oidc/callback`)
+    pub public_url: String,
+    /// Name des Anbieters auf dem Login-Button
+    pub name: String,
+    /// Zusätzliches CA-Zertifikat (PEM), falls der Anbieter ein eigenes Zertifikat hat
+    pub ca_file: Option<PathBuf>,
+}
+
+impl std::fmt::Debug for OidcConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OidcConfig")
+            .field("issuer", &self.issuer)
+            .field("client_id", &self.client_id)
+            .field("client_secret", &"***")
+            .field("public_url", &self.public_url)
+            .field("name", &self.name)
+            .field("ca_file", &self.ca_file)
+            .finish()
+    }
+}
+
+impl OidcConfig {
+    pub fn redirect_url(&self) -> String {
+        format!("{}/admin/oidc/callback", self.public_url)
+    }
+
+    pub fn post_logout_url(&self) -> String {
+        format!("{}/admin/login", self.public_url)
+    }
+
+    /// Liest `CRATETAB_OIDC_*`; `None`, wenn kein Issuer gesetzt ist.
+    fn from_env() -> Result<Option<Self>> {
+        let Some(issuer) = var("CRATETAB_OIDC_ISSUER") else {
+            return Ok(None);
+        };
+        let required = |name: &str| {
+            var(name).with_context(|| {
+                format!("{name} fehlt (nötig, weil CRATETAB_OIDC_ISSUER gesetzt ist)")
+            })
+        };
+        let client_secret = match var("CRATETAB_OIDC_CLIENT_SECRET_FILE") {
+            Some(path) => std::fs::read_to_string(&path)
+                .with_context(|| format!("CRATETAB_OIDC_CLIENT_SECRET_FILE: {path}"))?
+                .trim()
+                .to_string(),
+            None => required("CRATETAB_OIDC_CLIENT_SECRET")?,
+        };
+        let public_url = required("CRATETAB_PUBLIC_URL")?;
+        if !(public_url.starts_with("https://") || public_url.starts_with("http://")) {
+            bail!("CRATETAB_PUBLIC_URL: „{public_url}“ muss mit https:// (oder http://) beginnen");
+        }
+        Ok(Some(Self {
+            issuer: issuer.trim_end_matches('/').to_string(),
+            client_id: required("CRATETAB_OIDC_CLIENT_ID")?,
+            client_secret,
+            public_url: public_url.trim_end_matches('/').to_string(),
+            name: var("CRATETAB_OIDC_NAME").unwrap_or_else(|| "Keycloak".into()),
+            ca_file: var("CRATETAB_OIDC_CA_FILE").map(PathBuf::from),
+        }))
+    }
 }
 
 impl Default for Config {
@@ -68,6 +140,7 @@ impl Default for Config {
             locales_dir: None,
             seed_demo: false,
             max_image_bytes: 2 * 1024 * 1024,
+            oidc: None,
         }
     }
 }
@@ -167,6 +240,7 @@ impl Config {
                 .context("CRATETAB_MAX_IMAGE_KB: Zahl in Kilobyte")?;
             c.max_image_bytes = kb * 1024;
         }
+        c.oidc = OidcConfig::from_env()?;
 
         Ok(c)
     }

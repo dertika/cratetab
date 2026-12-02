@@ -23,6 +23,7 @@ besteht aus **einer einzigen Programmdatei** mit **einer SQLite-Datei** als Date
 - [Konfiguration](#konfiguration)
 - [Installation auf Proxmox](#installation-auf-proxmox)
 - [Reverse Proxy mit HTTPS](#reverse-proxy-mit-https)
+- [Admin-Anmeldung mit Keycloak (OIDC)](#admin-anmeldung-mit-keycloak-oidc)
 - [Kiosk auf dem Raspberry Pi](#kiosk-auf-dem-raspberry-pi)
 - [Backup und Wiederherstellung](#backup-und-wiederherstellung)
 - [Update](#update)
@@ -51,7 +52,7 @@ besteht aus **einer einzigen Programmdatei** mit **einer SQLite-Datei** als Date
 - Konfigurierbares Minimalguthaben (Standard: bis −10 € erlaubt)
 - Das Guthaben ist erst nach Auswahl des Namens (bzw. nach Eingabe der PIN) sichtbar
 
-**Admin-Bereich** (`/admin`, eigenes Login mit Passwort)
+**Admin-Bereich** (`/admin`, eigenes Login mit Passwort, optional per Keycloak/OIDC)
 - Artikel: anlegen, bearbeiten, Bild hochladen, mehrere Barcodes, aktiv/inaktiv,
   Sortierung, Namen pro Sprache (Fallback Deutsch)
 - Benutzer: anlegen, bearbeiten, deaktivieren, PIN zurücksetzen, Guthaben korrigieren
@@ -135,6 +136,12 @@ Korrekturen im Admin-Bereich sind von Minimal- und Höchstguthaben ausgenommen.
 | `CRATETAB_LOCALES_DIR` | – | Verzeichnis mit zusätzlichen `.ftl`-Dateien (siehe [Neue Sprache](#neue-sprache-hinzufügen)) |
 | `CRATETAB_SEED_DEMO` | `false` | Demo-Daten anlegen, wenn noch keine Benutzer existieren |
 | `CRATETAB_LOG` | `info` | Log-Level (`debug`, `info`, `warn` …) |
+| `CRATETAB_OIDC_ISSUER` | – | Admin-Anmeldung über OIDC einschalten, z. B. `https://sso.example.org/realms/verein` (siehe [Keycloak](#admin-anmeldung-mit-keycloak-oidc)) |
+| `CRATETAB_OIDC_CLIENT_ID` | – | Client-ID beim Anbieter |
+| `CRATETAB_OIDC_CLIENT_SECRET` | – | Client-Secret (alternativ `CRATETAB_OIDC_CLIENT_SECRET_FILE` mit Pfad zu einer Datei) |
+| `CRATETAB_PUBLIC_URL` | – | Öffentliche Adresse von Crate Tab, z. B. `https://getraenke.example.org` (nötig für OIDC) |
+| `CRATETAB_OIDC_NAME` | `Keycloak` | Name auf dem Button „Anmelden mit …“ |
+| `CRATETAB_OIDC_CA_FILE` | – | Eigenes CA-Zertifikat (PEM), falls Keycloak kein öffentlich vertrauenswürdiges Zertifikat hat |
 
 Beträge dürfen mit Komma oder Punkt geschrieben werden (`-10`, `-7,50`, `100.00`).
 
@@ -302,6 +309,49 @@ Läuft der Proxy auf einem anderen Rechner (z. B. ein zentraler nginx-Proxy-Mana
 
 Ein reines LAN ohne öffentliche Domain ist auch möglich. Dann braucht ihr ein eigenes Zertifikat,
 z. B. von Caddy mit `tls internal`, dem die Geräte vertrauen müssen.
+
+## Admin-Anmeldung mit Keycloak (OIDC)
+
+Admins können sich statt mit Passwort über Keycloak (oder einen anderen OpenID-Connect-Anbieter)
+anmelden. Der Passwort-Login bleibt als Notzugang immer erhalten, falls Keycloak ausfällt.
+
+**So funktioniert die Zuordnung:**
+
+- Ein Keycloak-Benutzer gehört zu dem Admin mit **demselben Benutzernamen**
+  (`preferred_username`). Gibt es z. B. schon den Admin `admin`, ist der Keycloak-Benutzer
+  `admin` derselbe Zugang. Das Passwort funktioniert dann weiterhin.
+- **Niemand wird automatisch Admin.** Wer sich zum ersten Mal mit einem unbekannten
+  Benutzernamen anmeldet, landet unter **Admins** als „Nicht freigeschaltet“. Ein bestehender
+  Admin klickt auf „Aktivieren“, danach klappt die Anmeldung.
+- Beim ersten Login wird die interne Keycloak-ID (`sub`) gespeichert. Später akzeptiert Crate
+  Tab für diesen Admin nur noch genau dieses Keycloak-Konto. Wird ein Benutzername in Keycloak
+  gelöscht und neu vergeben, kommt der neue Benutzer also nicht hinein.
+- Beim Abmelden wird auch die Keycloak-Sitzung beendet. Sonst wäre man auf einem gemeinsam
+  genutzten Gerät mit einem Klick wieder angemeldet.
+
+**In Keycloak** (im Realm eures Vereins) unter *Clients → Create client*:
+
+1. *Client type* `OpenID Connect`, *Client ID* z. B. `cratetab`.
+2. *Client authentication* **an**, *Standard flow* an, alles andere aus.
+3. *Valid redirect URIs*: `https://getraenke.example.org/admin/oidc/callback`
+4. *Valid post logout redirect URIs*: `https://getraenke.example.org/admin/login`
+5. Unter *Credentials* das *Client secret* kopieren.
+
+Benutzer sollten ihren Benutzernamen in Keycloak nicht selbst ändern dürfen (*Realm settings →
+Login → Edit username* aus, das ist der Standard).
+
+**In Crate Tab** (in `docker-compose.yml` bzw. `/etc/cratetab/cratetab.env`), danach neu starten:
+
+```
+CRATETAB_PUBLIC_URL="https://getraenke.example.org"
+CRATETAB_OIDC_ISSUER="https://sso.example.org/realms/verein"
+CRATETAB_OIDC_CLIENT_ID="cratetab"
+CRATETAB_OIDC_CLIENT_SECRET="…"
+```
+
+Auf der Admin-Anmeldung erscheint dann „Anmelden mit Keycloak“. Ist Keycloak nicht erreichbar,
+startet Crate Tab trotzdem, und die Anmeldung per Passwort funktioniert weiter. Probleme stehen
+im Log (`journalctl -u cratetab` bzw. `docker compose logs`).
 
 ## Kiosk auf dem Raspberry Pi
 
@@ -543,6 +593,7 @@ src/
   articles.rs    Artikel, Barcodes, Übersetzungen, Bilder
   admins.rs      Admin-Zugänge
   sessions.rs    Anmeldesitzungen
+  oidc.rs        Admin-Anmeldung über OpenID Connect (Keycloak)
   password.rs    argon2
   i18n.rs        Übersetzungen (Fluent)
   seed.rs        Demo-Daten

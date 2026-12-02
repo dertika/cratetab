@@ -303,6 +303,17 @@ admin-change-password = Eigenes Passwort ändern
 admin-password-current = Aktuelles Passwort
 admin-password-new = Neues Passwort
 admin-password-repeat = Neues Passwort wiederholen
+admin-login-method = Anmeldung
+admin-pending = Nicht freigeschaltet
+admin-oidc-login = Anmelden mit { $provider }
+admin-oidc-password-fallback = Oder mit Benutzername und Passwort:
+admin-oidc-continue = Weiter
+admin-oidc-unavailable = Die Anmeldung über Single Sign-On ist gerade nicht erreichbar. Bitte mit Passwort anmelden.
+admin-oidc-failed = Die Anmeldung über Single Sign-On ist fehlgeschlagen. Bitte erneut versuchen.
+admin-oidc-requested = Zugang für „{ $name }“ angefragt. Ein Admin muss ihn unter „Admins“ freischalten, danach kannst du dich anmelden.
+admin-oidc-inactive = Der Zugang „{ $name }“ ist nicht freigeschaltet. Bitte wende dich an einen Admin.
+admin-oidc-mismatch = Dieser Admin-Zugang ist mit einem anderen Konto verknüpft. Anmeldung abgelehnt.
+admin-oidc-hint = Wer sich zum ersten Mal mit { $provider } anmeldet, erscheint hier als „Nicht freigeschaltet“ und wird erst nach „Aktivieren“ zum Admin. Gleicher Benutzername wie ein bestehender Admin = derselbe Zugang.
 
 ## Admin – Import aus fnordcredit
 
