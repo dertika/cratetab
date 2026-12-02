@@ -262,6 +262,17 @@ admin-change-password = Change your password
 admin-password-current = Current password
 admin-password-new = New password
 admin-password-repeat = Repeat new password
+admin-login-method = Sign-in
+admin-pending = Not approved
+admin-oidc-login = Sign in with { $provider }
+admin-oidc-password-fallback = Or with username and password:
+admin-oidc-continue = Continue
+admin-oidc-unavailable = Single sign-on is currently unavailable. Please sign in with your password.
+admin-oidc-failed = Single sign-on failed. Please try again.
+admin-oidc-requested = Access for “{ $name }” requested. An admin has to approve it under “Admins”, then you can sign in.
+admin-oidc-inactive = The account “{ $name }” is not approved. Please contact an admin.
+admin-oidc-mismatch = This admin account is linked to a different account. Sign-in refused.
+admin-oidc-hint = Anyone signing in with { $provider } for the first time appears here as “Not approved” and only becomes an admin after “Activate”. Same username as an existing admin = same account.
 
 ## Admin – import from fnordcredit
 

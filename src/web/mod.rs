@@ -48,6 +48,8 @@ pub struct AppState {
     pub pool: SqlitePool,
     pub config: Arc<Config>,
     pub locales: Arc<Locales>,
+    /// Admin-Anmeldung über OpenID Connect, falls konfiguriert
+    pub oidc: Option<Arc<crate::oidc::Oidc>>,
     /// Im Admin-Bereich änderbare Einstellungen (siehe [`crate::settings`])
     pub settings: Arc<std::sync::RwLock<Settings>>,
     /// Hochgeladener fnordcredit-Export, der auf die Bestätigung wartet

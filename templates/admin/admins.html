@@ -5,6 +5,7 @@
 <h1>{{ ctx.t.t("admin-nav-admins") }}</h1>
 {% if saved %}<div class="flash flash-ok" role="status">{{ ctx.t.t("saved") }}</div>{% endif %}
 {% if let Some(e) = error %}<div class="flash flash-error" role="alert">{{ e }}</div>{% endif %}
+{% if let Some(name) = oidc_name %}<p class="hint">{{ ctx.t.t1("admin-oidc-hint", "provider", name) }}</p>{% endif %}
 
 <div class="table-wrap">
 <table class="table">
@@ -12,6 +13,7 @@
     <tr>
       <th>{{ ctx.t.t("admin-username") }}</th>
       <th>{{ ctx.t.t("article-status") }}</th>
+      <th>{{ ctx.t.t("admin-login-method") }}</th>
       <th>{{ ctx.t.t("user-since") }}</th>
       <th></th>
     </tr>
@@ -20,7 +22,12 @@
     {%- for a in admins %}
     <tr{% if !a.active %} class="inactive"{% endif %}>
       <td>{{ a.username }}{% if a.id == me %} <span class="muted">({{ ctx.t.t("admin-me") }})</span>{% endif %}</td>
-      <td>{% if a.active %}{{ ctx.t.t("status-active") }}{% else %}{{ ctx.t.t("status-inactive") }}{% endif %}</td>
+      <td>{% if a.active %}{{ ctx.t.t("status-active") }}{% else if a.oidc && !a.has_password %}<span class="badge">{{ ctx.t.t("admin-pending") }}</span>{% else %}{{ ctx.t.t("status-inactive") }}{% endif %}</td>
+      <td>
+        {%- if a.has_password %}{{ ctx.t.t("admin-password") }}{% endif %}
+        {%- if a.has_password && a.oidc %} + {% endif %}
+        {%- if a.oidc %}{% if let Some(name) = oidc_name %}{{ name }}{% else %}OIDC{% endif %}{% endif -%}
+      </td>
       <td class="nowrap">{{ ctx.t.date(a.created_at) }}</td>
       <td>
         {%- if a.id != me %}
@@ -49,6 +56,7 @@
     </form>
   </section>
 
+  {%- if can_change_password %}
   <section class="card">
     <h2>{{ ctx.t.t("admin-change-password") }}</h2>
     <form method="post" action="/admin/admins/password" class="form">
@@ -61,5 +69,6 @@
       <div class="form-actions"><button type="submit" class="btn btn-primary">{{ ctx.t.t("save") }}</button></div>
     </form>
   </section>
+  {%- endif %}
 </div>
 {% endblock %}

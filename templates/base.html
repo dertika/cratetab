@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/static/app.css?v={{ ctx.version }}">
   <script src="/static/vendor/htmx.min.js?v={{ ctx.version }}" defer></script>
   <script src="/static/app.js?v={{ ctx.version }}" defer></script>
+  {%- block head %}{% endblock %}
 </head>
 <body class="{% block body_class %}{% endblock %}"
       {%- if let Some(idle) = ctx.idle_timeout %} data-idle-timeout="{{ idle }}"{% endif %}
