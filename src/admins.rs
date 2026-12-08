@@ -10,6 +10,39 @@ pub struct Admin {
     pub username: String,
     pub active: bool,
     pub created_at: String,
+    /// Mit einem Konto beim OIDC-Anbieter verknüpft
+    pub oidc: bool,
+    /// Hat ein lokales Passwort (Admins, die nur per OIDC angelegt wurden, nicht)
+    pub has_password: bool,
+}
+
+/// `SELECT … FROM admins <rest>` mit allen Spalten für [`Admin`]
+macro_rules! select_admins {
+    ($rest:literal) => {
+        concat!(
+            "SELECT id, username, active, created_at, oidc_subject IS NOT NULL AS oidc, ",
+            "password_hash != '!' AS has_password FROM admins ",
+            $rest
+        )
+    };
+}
+
+/// Platzhalter in `password_hash` für Admins ohne lokales Passwort. Ist kein
+/// gültiger Hash, [`password::verify`] schlägt damit immer fehl.
+pub const NO_PASSWORD: &str = "!";
+
+/// Ergebnis einer Anmeldung über OIDC.
+#[derive(Debug)]
+pub enum OidcLogin {
+    /// Freigeschaltet, Anmeldung erfolgreich
+    Ok(Admin),
+    /// Erste Anmeldung: Zugang wurde angelegt und muss von einem Admin
+    /// freigeschaltet werden
+    Requested,
+    /// Zugang existiert, ist aber (noch) nicht freigeschaltet
+    Inactive,
+    /// Der Benutzername gehört zu einem anderen Konto beim Anbieter
+    SubjectMismatch,
 }
 
 /// Mindestlänge für Admin-Passwörter.
@@ -84,15 +117,71 @@ pub async fn login(
     get(pool, id).await
 }
 
+/// Anmeldung über OIDC: Zuordnung über den Benutzernamen.
+///
+/// * Unbekannter Name: Es wird ein **inaktiver** Zugang angelegt, den ein
+///   bestehender Admin freischalten muss. Automatisch Admin wird niemand.
+/// * Bekannter Name ohne OIDC-Verknüpfung: `subject` wird gespeichert.
+/// * Bekannter Name mit anderem `subject`: abgelehnt.
+pub async fn oidc_login(
+    pool: &SqlitePool,
+    username: &str,
+    subject: &str,
+) -> anyhow::Result<OidcLogin> {
+    let username = username.trim();
+    anyhow::ensure!(!username.is_empty(), "Benutzername fehlt");
+    let row: Option<(i64, Option<String>)> =
+        sqlx::query_as("SELECT id, oidc_subject FROM admins WHERE username = ?")
+            .bind(username)
+            .fetch_optional(pool)
+            .await?;
+    let id = match row {
+        None => {
+            sqlx::query(
+                "INSERT INTO admins (username, password_hash, active, oidc_subject, created_at) \
+                 VALUES (?, ?, 0, ?, ?)",
+            )
+            .bind(username)
+            .bind(NO_PASSWORD)
+            .bind(subject)
+            .bind(db::now())
+            .execute(pool)
+            .await?;
+            return Ok(OidcLogin::Requested);
+        }
+        Some((_, Some(known))) if known != subject => return Ok(OidcLogin::SubjectMismatch),
+        Some((id, Some(_))) => id,
+        Some((id, None)) => {
+            let res = sqlx::query("UPDATE admins SET oidc_subject = ? WHERE id = ?")
+                .bind(subject)
+                .bind(id)
+                .execute(pool)
+                .await;
+            match res {
+                Ok(_) => id,
+                // Dasselbe Konto ist schon mit einem anderen Admin verknüpft
+                Err(sqlx::Error::Database(e)) if e.is_unique_violation() => {
+                    return Ok(OidcLogin::SubjectMismatch);
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+    };
+    match get(pool, id).await? {
+        Some(admin) if admin.active => Ok(OidcLogin::Ok(admin)),
+        _ => Ok(OidcLogin::Inactive),
+    }
+}
+
 pub async fn get(pool: &SqlitePool, id: i64) -> Result<Option<Admin>, sqlx::Error> {
-    sqlx::query_as("SELECT id, username, active, created_at FROM admins WHERE id = ?")
+    sqlx::query_as(select_admins!("WHERE id = ?"))
         .bind(id)
         .fetch_optional(pool)
         .await
 }
 
 pub async fn list(pool: &SqlitePool) -> Result<Vec<Admin>, sqlx::Error> {
-    sqlx::query_as("SELECT id, username, active, created_at FROM admins ORDER BY username")
+    sqlx::query_as(select_admins!("ORDER BY active DESC, username"))
         .fetch_all(pool)
         .await
 }

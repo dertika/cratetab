@@ -1,6 +1,7 @@
 //! Admin-Bereich unter `/admin`.
 //!
-//! Login mit Benutzername und Passwort (unabhängig von den Kiosk-PINs).
+//! Login mit Benutzername und Passwort (unabhängig von den Kiosk-PINs) oder,
+//! falls konfiguriert, über OpenID Connect (siehe [`crate::oidc`]).
 //! Alle Seiten außer dem Login verlangen eine gültige Admin-Sitzung; das
 //! erledigt der Extraktor [`AdminSession`] – ein Handler, der ihn als Parameter
 //! hat, wird ohne Anmeldung gar nicht erst aufgerufen.
@@ -15,7 +16,7 @@ use axum::{
     response::{IntoResponse, Redirect, Response},
     routing::{get, post},
 };
-use axum_extra::extract::cookie::{CookieJar, SameSite};
+use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use chrono::{Datelike, NaiveDate, TimeZone, Utc};
 use chrono_tz::Tz;
 use serde::Deserialize;
@@ -30,11 +31,15 @@ use crate::{
     i18n::{Language, Translator},
     ledger::{self, LedgerError, TxKind},
     money,
+    oidc::PendingLogin,
     sessions::{self, Owner},
     users::{self, User, UserError},
 };
 
 const ADMIN_COOKIE: &str = "admin_session";
+/// Cookie für die Zeit zwischen Weiterleitung zum OIDC-Anbieter und Rückkehr
+const OIDC_COOKIE: &str = "admin_oidc";
+const OIDC_COOKIE_PATH: &str = "/admin/oidc";
 /// Einträge pro Seite in der Buchungsübersicht
 const PAGE_SIZE: i64 = 100;
 
@@ -49,6 +54,8 @@ pub fn routes(config: &Config) -> Router<AppState> {
         .route("/", get(dashboard))
         .route("/login", get(login_form).post(login))
         .route("/logout", post(logout))
+        .route("/oidc/start", get(oidc_start))
+        .route("/oidc/callback", get(oidc_callback))
         .route("/articles", get(article_list))
         .route("/articles/new", get(article_new).post(article_create))
         .route("/articles/{id}", get(article_edit).post(article_update))
@@ -126,6 +133,41 @@ struct LoginTemplate {
     next: String,
     username: String,
     error: Option<String>,
+    info: Option<String>,
+    /// Name des OIDC-Anbieters und Start-Adresse, falls konfiguriert
+    oidc: Option<(String, String)>,
+}
+
+impl LoginTemplate {
+    fn new(state: &AppState, ctx: PageCtx, next: String) -> Self {
+        let oidc = state.oidc.as_ref().map(|o| {
+            (
+                o.name().to_string(),
+                format!("/admin/oidc/start?next={}", percent_encode(&next)),
+            )
+        });
+        Self {
+            ctx,
+            next,
+            username: String::new(),
+            error: None,
+            info: None,
+            oidc,
+        }
+    }
+}
+
+/// Seite, die per Meta-Refresh weiterleitet.
+///
+/// Nötig an zwei Stellen: Nach der Rückkehr vom OIDC-Anbieter würde ein
+/// direkter Redirect noch zur fremden Navigation gehören, und Browser schicken
+/// das `SameSite=Strict`-Sitzungscookie dann nicht mit. Und beim Logout würde
+/// ein Redirect zum Anbieter an der CSP-Regel `form-action 'self'` scheitern.
+#[derive(Template)]
+#[template(path = "admin/redirect.html")]
+struct RedirectTemplate {
+    ctx: PageCtx,
+    url: String,
 }
 
 #[derive(Deserialize)]
@@ -133,18 +175,16 @@ struct NextQuery {
     next: Option<String>,
 }
 
-async fn login_form(ctx: PageCtx, Query(q): Query<NextQuery>) -> Result<Response, AppError> {
+async fn login_form(
+    State(state): State<AppState>,
+    ctx: PageCtx,
+    Query(q): Query<NextQuery>,
+) -> Result<Response, AppError> {
     let next = q
         .next
         .filter(|n| is_local_path(n))
         .unwrap_or_else(|| "/admin".into());
-    Ok(render(&LoginTemplate {
-        ctx,
-        next,
-        username: String::new(),
-        error: None,
-    })?
-    .into_response())
+    Ok(render(&LoginTemplate::new(&state, ctx, next))?.into_response())
 }
 
 #[derive(Deserialize)]
@@ -177,10 +217,9 @@ async fn login(
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
             let error = Some(ctx.t.t("admin-login-failed"));
             Ok(render(&LoginTemplate {
-                ctx,
-                next,
                 username: form.username,
                 error,
+                ..LoginTemplate::new(&state, ctx, next)
             })?
             .into_response())
         }
@@ -192,11 +231,161 @@ async fn logout(
     ctx: PageCtx,
     jar: CookieJar,
 ) -> Result<Response, AppError> {
+    let mut provider_logout = None;
     if let Some(c) = jar.get(ADMIN_COOKIE) {
+        if let Some(oidc) = &state.oidc
+            && let Some(id_token) = sessions::oidc_id_token(&state.pool, c.value()).await?
+        {
+            provider_logout = oidc.logout_url(&id_token).await;
+        }
         sessions::delete(&state.pool, c.value()).await?;
     }
     let jar = jar.remove(ctx.cookie(ADMIN_COOKIE, String::new(), SameSite::Strict));
-    Ok((jar, Redirect::to("/admin/login")).into_response())
+    // Bei OIDC auch beim Anbieter abmelden, sonst wäre man mit einem Klick
+    // wieder drin (wichtig auf gemeinsam genutzten Geräten wie dem Kiosk)
+    match provider_logout {
+        Some(url) => Ok((jar, render(&RedirectTemplate { ctx, url })?).into_response()),
+        None => Ok((jar, Redirect::to("/admin/login")).into_response()),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Anmeldung über OpenID Connect
+// ---------------------------------------------------------------------------
+
+fn oidc_cookie(ctx: &PageCtx, value: String) -> Cookie<'static> {
+    // Lax statt Strict: Die Rückkehr vom Anbieter ist eine Navigation von
+    // einer fremden Seite, dabei muss das Cookie mitkommen.
+    let mut c = ctx.cookie(OIDC_COOKIE, value, SameSite::Lax);
+    c.set_path(OIDC_COOKIE_PATH);
+    c.set_max_age(cookie::time::Duration::minutes(10));
+    c
+}
+
+/// `GET /admin/oidc/start` – weiter zum Anbieter.
+async fn oidc_start(
+    State(state): State<AppState>,
+    ctx: PageCtx,
+    jar: CookieJar,
+    Query(q): Query<NextQuery>,
+) -> Result<Response, AppError> {
+    let Some(oidc) = state.oidc.clone() else {
+        return Err(AppError::NotFound);
+    };
+    let next = q
+        .next
+        .filter(|n| is_local_path(n))
+        .unwrap_or_else(|| "/admin".into());
+    match oidc.authorize(next.clone()).await {
+        Ok((url, pending)) => {
+            let jar = jar.add(oidc_cookie(&ctx, pending.to_cookie()));
+            Ok((jar, Redirect::to(&url)).into_response())
+        }
+        Err(e) => {
+            tracing::error!("OIDC-Anmeldung kann nicht starten: {e:#}");
+            let error = Some(ctx.t.t("admin-oidc-unavailable"));
+            Ok(render(&LoginTemplate {
+                error,
+                ..LoginTemplate::new(&state, ctx, next)
+            })?
+            .into_response())
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct CallbackQuery {
+    code: Option<String>,
+    state: Option<String>,
+    error: Option<String>,
+    error_description: Option<String>,
+}
+
+/// `GET /admin/oidc/callback` – Rückkehr vom Anbieter.
+async fn oidc_callback(
+    State(state): State<AppState>,
+    ctx: PageCtx,
+    jar: CookieJar,
+    Query(q): Query<CallbackQuery>,
+) -> Result<Response, AppError> {
+    let Some(oidc) = state.oidc.clone() else {
+        return Err(AppError::NotFound);
+    };
+    let pending = jar
+        .get(OIDC_COOKIE)
+        .and_then(|c| PendingLogin::from_cookie(c.value()));
+    // Das Cookie gilt nur für einen Versuch
+    let jar = jar.remove(oidc_cookie(&ctx, String::new()));
+    let next = pending
+        .as_ref()
+        .map(|p| p.next.clone())
+        .filter(|n| is_local_path(n))
+        .unwrap_or_else(|| "/admin".into());
+
+    let login_page = |ctx: PageCtx, error: Option<String>, info: Option<String>| {
+        render(&LoginTemplate {
+            error,
+            info,
+            ..LoginTemplate::new(&state, ctx, next.clone())
+        })
+    };
+    let fail = |ctx: PageCtx, key: &str| {
+        let e = ctx.t.t(key);
+        login_page(ctx, Some(e), None)
+    };
+
+    if let Some(err) = q.error {
+        tracing::warn!(
+            "OIDC-Anbieter meldet Fehler: {err} {}",
+            q.error_description.unwrap_or_default()
+        );
+        return Ok((jar, fail(ctx, "admin-oidc-failed")?).into_response());
+    }
+    let (Some(pending), Some(code), Some(returned_state)) = (pending, q.code, q.state) else {
+        tracing::warn!("OIDC-Rückkehr ohne gültiges Cookie oder ohne Code");
+        return Ok((jar, fail(ctx, "admin-oidc-failed")?).into_response());
+    };
+    if returned_state != pending.state {
+        tracing::warn!("OIDC-Rückkehr mit falschem state abgelehnt");
+        return Ok((jar, fail(ctx, "admin-oidc-failed")?).into_response());
+    }
+    let identity = match oidc.finish(&pending, code).await {
+        Ok(identity) => identity,
+        Err(e) => {
+            tracing::warn!("OIDC-Anmeldung fehlgeschlagen: {e:#}");
+            return Ok((jar, fail(ctx, "admin-oidc-failed")?).into_response());
+        }
+    };
+
+    let result = admins::oidc_login(&state.pool, &identity.username, &identity.subject).await?;
+    let user = &identity.username;
+    match result {
+        admins::OidcLogin::Ok(admin) => {
+            tracing::info!("Admin „{}“ über OIDC angemeldet", admin.username);
+            let token = sessions::create(&state.pool, Owner::Admin(admin.id), admin_ttl()).await?;
+            sessions::set_oidc_id_token(&state.pool, &token, &identity.id_token).await?;
+            let jar = jar.add(ctx.cookie(ADMIN_COOKIE, token, SameSite::Strict));
+            Ok((jar, render(&RedirectTemplate { ctx, url: next })?).into_response())
+        }
+        admins::OidcLogin::Requested => {
+            tracing::info!(
+                "Neuer Admin-Zugang „{user}“ über OIDC angefragt, wartet auf Freischaltung"
+            );
+            let info = ctx.t.t1("admin-oidc-requested", "name", user.as_str());
+            Ok((jar, login_page(ctx, None, Some(info))?).into_response())
+        }
+        admins::OidcLogin::Inactive => {
+            tracing::warn!("OIDC-Anmeldung von „{user}“: Zugang nicht freigeschaltet");
+            let info = ctx.t.t1("admin-oidc-inactive", "name", user.as_str());
+            Ok((jar, login_page(ctx, None, Some(info))?).into_response())
+        }
+        admins::OidcLogin::SubjectMismatch => {
+            tracing::warn!(
+                "OIDC-Anmeldung von „{user}“ abgelehnt: Admin ist mit einem anderen Konto verknüpft"
+            );
+            Ok((jar, fail(ctx, "admin-oidc-mismatch")?).into_response())
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1325,6 +1514,10 @@ struct AdminListTemplate {
     ctx: PageCtx,
     admins: Vec<Admin>,
     me: i64,
+    /// Eigenes Passwort ändern geht nur mit lokalem Passwort
+    can_change_password: bool,
+    /// OIDC-Anbieter, falls konfiguriert
+    oidc_name: Option<String>,
     error: Option<String>,
     saved: bool,
 }
@@ -1341,6 +1534,8 @@ async fn render_admins(
         ctx,
         admins,
         me: session.admin.id,
+        can_change_password: session.admin.has_password,
+        oidc_name: state.oidc.as_ref().map(|o| o.name().to_string()),
         error,
         saved,
     })?

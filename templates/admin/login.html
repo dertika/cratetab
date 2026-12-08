@@ -4,6 +4,13 @@
 <section class="narrow">
   <h1>{{ ctx.t.t("admin-login-title") }}</h1>
   {% if let Some(e) = error %}<div class="flash flash-error" role="alert">{{ e }}</div>{% endif %}
+  {% if let Some(i) = info %}<div class="flash flash-info" role="status">{{ i }}</div>{% endif %}
+  {%- if let Some((name, url)) = oidc %}
+  <div class="form-actions oidc-login">
+    <a href="{{ url }}" class="btn btn-primary">{{ ctx.t.t1("admin-oidc-login", "provider", name) }}</a>
+  </div>
+  <p class="hint">{{ ctx.t.t("admin-oidc-password-fallback") }}</p>
+  {%- endif %}
   <form method="post" action="/admin/login" class="form">
     <input type="hidden" name="next" value="{{ next }}">
     <label for="username">{{ ctx.t.t("admin-username") }}</label>

@@ -36,4 +36,9 @@ services:
       CRATETAB_ADMIN_PASSWORD: "bitte-aendern"
       # Demo-Daten anlegen (nur wenn die Datenbank leer ist)
       CRATETAB_SEED_DEMO: "false"
+      # Admin-Anmeldung über Keycloak/OIDC (optional, siehe README):
+      # CRATETAB_PUBLIC_URL: "https://getraenke.example.org"
+      # CRATETAB_OIDC_ISSUER: "https://sso.example.org/realms/verein"
+      # CRATETAB_OIDC_CLIENT_ID: "cratetab"
+      # CRATETAB_OIDC_CLIENT_SECRET: "…"
       # Weitere Optionen: siehe README, Abschnitt „Konfiguration“

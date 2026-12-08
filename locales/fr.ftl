@@ -295,6 +295,17 @@ admin-change-password = Changer ton mot de passe
 admin-password-current = Mot de passe actuel
 admin-password-new = Nouveau mot de passe
 admin-password-repeat = Répéter le nouveau mot de passe
+admin-login-method = Connexion
+admin-pending = Non validé
+admin-oidc-login = Se connecter avec { $provider }
+admin-oidc-password-fallback = Ou avec nom d’utilisateur et mot de passe :
+admin-oidc-continue = Continuer
+admin-oidc-unavailable = L’authentification unique est actuellement indisponible. Veuillez vous connecter avec votre mot de passe.
+admin-oidc-failed = L’authentification unique a échoué. Veuillez réessayer.
+admin-oidc-requested = Accès pour « { $name } » demandé. Un admin doit le valider sous « Admins », ensuite vous pourrez vous connecter.
+admin-oidc-inactive = Le compte « { $name } » n’est pas validé. Veuillez contacter un admin.
+admin-oidc-mismatch = Ce compte admin est lié à un autre compte. Connexion refusée.
+admin-oidc-hint = Toute personne se connectant pour la première fois avec { $provider } apparaît ici comme « Non validé » et ne devient admin qu’après « Activer ». Même nom d’utilisateur qu’un admin existant = même compte.
 
 ## Admin – import depuis fnordcredit
 

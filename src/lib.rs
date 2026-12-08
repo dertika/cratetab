@@ -14,6 +14,7 @@
 //! | [`articles`] | Artikel, Übersetzungen, Barcodes, Bilder                  |
 //! | [`admins`]   | Admin-Zugänge                                             |
 //! | [`sessions`] | Anmeldesitzungen (Cookies)                                |
+//! | [`oidc`]     | Admin-Anmeldung über OpenID Connect (Keycloak)            |
 //! | [`password`] | argon2-Hashing                                            |
 //! | [`i18n`]     | Übersetzungen (Fluent) und sprachabhängige Formate        |
 //! | [`assets`]   | eingebettete statische Dateien                            |
@@ -34,6 +35,7 @@ pub mod ledger;
 #[cfg(unix)]
 pub mod lxc;
 pub mod money;
+pub mod oidc;
 pub mod password;
 pub mod seed;
 pub mod sessions;
@@ -75,8 +77,16 @@ pub async fn state_with_pool(
             config.default_language
         );
     }
+    let oidc = match &config.oidc {
+        Some(c) => {
+            tracing::info!("Admin-Anmeldung über OIDC aktiv ({})", c.issuer);
+            Some(Arc::new(oidc::Oidc::new(c.clone())?))
+        }
+        None => None,
+    };
     Ok(web::AppState {
         pool,
+        oidc,
         config: Arc::new(config),
         locales: Arc::new(locales),
         settings: Arc::new(std::sync::RwLock::new(settings)),

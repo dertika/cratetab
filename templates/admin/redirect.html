@@ -1,0 +1,9 @@
+{% extends "admin/layout.html" %}
+{% block head %}
+  <meta http-equiv="refresh" content="0;url={{ url }}">
+{% endblock %}
+{% block content %}
+<section class="narrow">
+  <p><a href="{{ url }}" class="btn btn-primary">{{ ctx.t.t("admin-oidc-continue") }}</a></p>
+</section>
+{% endblock %}

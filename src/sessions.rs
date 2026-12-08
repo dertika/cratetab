@@ -59,6 +59,30 @@ pub async fn validate(
     Ok(Some(owner))
 }
 
+/// Merkt sich das ID-Token einer OIDC-Anmeldung (für den Logout beim Anbieter).
+pub async fn set_oidc_id_token(
+    pool: &SqlitePool,
+    token: &str,
+    id_token: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE sessions SET oidc_id_token = ? WHERE token = ?")
+        .bind(id_token)
+        .bind(token)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Das ID-Token der Sitzung, falls sie über OIDC angemeldet wurde.
+pub async fn oidc_id_token(pool: &SqlitePool, token: &str) -> Result<Option<String>, sqlx::Error> {
+    let row: Option<Option<String>> =
+        sqlx::query_scalar("SELECT oidc_id_token FROM sessions WHERE token = ?")
+            .bind(token)
+            .fetch_optional(pool)
+            .await?;
+    Ok(row.flatten())
+}
+
 pub async fn delete(pool: &SqlitePool, token: &str) -> Result<(), sqlx::Error> {
     sqlx::query("DELETE FROM sessions WHERE token = ?")
         .bind(token)
