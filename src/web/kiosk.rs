@@ -60,13 +60,54 @@ fn kiosk_ttl(state: &AppState) -> chrono::Duration {
     chrono::Duration::seconds(state.settings().idle_timeout_secs as i64 + 30)
 }
 
+/// Name des Headers bzw. URL-Parameters, über den eingebettete Kiosks (z. B. in
+/// Home Assistant) die Sitzung mitschicken, wenn der Browser im iframe keine
+/// Cookies speichert.
+pub const KIOSK_SESSION_HEADER: &str = "x-kiosk-session";
+const KIOSK_SESSION_PARAM: &str = "k";
+
+/// Das Sitzungs-Token dieser Anfrage: aus dem Cookie oder, nur wenn Einbetten
+/// erlaubt ist (`CRATETAB_FRAME_ANCESTORS`), aus Header oder URL (`?k=`).
+fn session_token(
+    state: &AppState,
+    jar: &CookieJar,
+    headers: &HeaderMap,
+    path: &str,
+) -> Option<String> {
+    if let Some(c) = jar.get(KIOSK_COOKIE) {
+        return Some(c.value().to_string());
+    }
+    if state.config.frame_ancestors.is_empty() {
+        return None;
+    }
+    let valid =
+        |t: &str| !t.is_empty() && t.len() <= 128 && t.bytes().all(|b| b.is_ascii_hexdigit());
+    if let Some(t) = headers
+        .get(KIOSK_SESSION_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .filter(|t| valid(t))
+    {
+        return Some(t.to_string());
+    }
+    let query = path.split_once('?')?.1;
+    query
+        .split('&')
+        .filter_map(|kv| kv.split_once('='))
+        .find(|(k, _)| *k == KIOSK_SESSION_PARAM)
+        .map(|(_, v)| v.to_string())
+        .filter(|t| valid(t))
+}
+
 /// Liefert den Benutzer, wenn er aktiv ist und dieses Gerät auf ihn zugreifen
 /// darf: Entweder hat er keine PIN, oder es gibt eine gültige Kiosk-Sitzung für ihn.
+/// Dazu das Sitzungs-Token, falls eine Sitzung im Spiel war.
 pub async fn authorized_user(
     state: &AppState,
     jar: &CookieJar,
+    headers: &HeaderMap,
+    path: &str,
     id: i64,
-) -> Result<Option<User>, sqlx::Error> {
+) -> Result<Option<(User, Option<String>)>, sqlx::Error> {
     let Some(user) = users::get(&state.pool, id).await? else {
         return Ok(None);
     };
@@ -74,15 +115,24 @@ pub async fn authorized_user(
         return Ok(None);
     }
     if !user.has_pin() {
-        return Ok(Some(user));
+        return Ok(Some((user, None)));
     }
-    if let Some(cookie) = jar.get(KIOSK_COOKIE)
-        && sessions::validate(&state.pool, cookie.value(), kiosk_ttl(state)).await?
-            == Some(Owner::User(id))
+    if let Some(token) = session_token(state, jar, headers, path)
+        && sessions::validate(&state.pool, &token, kiosk_ttl(state)).await? == Some(Owner::User(id))
     {
-        return Ok(Some(user));
+        return Ok(Some((user, Some(token))));
     }
     Ok(None)
+}
+
+/// Ziel nach erfolgreicher PIN-Eingabe. Im eingebetteten Betrieb steht das Token
+/// zusätzlich in der URL, falls der Browser das Cookie im iframe verwirft.
+fn unlocked_url(state: &AppState, id: i64, token: &str) -> String {
+    if state.config.frame_ancestors.is_empty() {
+        format!("/u/{id}")
+    } else {
+        format!("/u/{id}?{KIOSK_SESSION_PARAM}={token}")
+    }
 }
 
 /// `/u/42/settings` → `Some(42)`
@@ -110,13 +160,16 @@ async fn deny(state: &AppState, headers: &HeaderMap, id: i64) -> Response {
     }
 }
 
-/// Prüft den Zugriff in einem Handler: `let user = guard!(state, jar, headers, id);`
+/// Prüft den Zugriff in einem Handler: `guard!(state, ctx, jar, headers, id => user);`
+/// Legt `user` an und merkt sich in `ctx` die Sitzung (für eingebettete Kiosks).
 macro_rules! guard {
-    ($state:expr, $jar:expr, $headers:expr, $id:expr) => {
-        match authorized_user(&$state, &$jar, $id).await? {
-            Some(user) => user,
-            None => return Ok(deny(&$state, &$headers, $id).await),
-        }
+    ($state:ident, $ctx:ident, $jar:ident, $headers:ident, $id:expr => $user:ident) => {
+        let Some(($user, token)) =
+            authorized_user(&$state, &$jar, &$headers, &$ctx.path, $id).await?
+        else {
+            return Ok(deny(&$state, &$headers, $id).await);
+        };
+        let $ctx = $ctx.with_kiosk_session(token);
     };
 }
 
@@ -140,11 +193,11 @@ async fn home(
     jar: CookieJar,
 ) -> Result<Response, AppError> {
     // Wer auf der Startseite landet, ist fertig: Kiosk-Sitzung beenden.
+    if let Some(token) = session_token(&state, &jar, &HeaderMap::new(), &ctx.path) {
+        sessions::delete(&state.pool, &token).await?;
+    }
     let jar = match jar.get(KIOSK_COOKIE) {
-        Some(c) => {
-            sessions::delete(&state.pool, c.value()).await?;
-            jar.remove(ctx.kiosk_cookie(KIOSK_COOKIE, String::new(), SameSite::Strict))
-        }
+        Some(_) => jar.remove(ctx.kiosk_cookie(KIOSK_COOKIE, String::new(), SameSite::Strict)),
         None => jar,
     };
     let users = users::list_active(&state.pool).await?;
@@ -217,13 +270,13 @@ async fn register(
                 user.id
             );
             // Mit PIN: gleich entsperren, damit niemand die PIN zweimal tippen muss
-            let jar = if user.has_pin() {
+            if user.has_pin() {
                 let token =
                     sessions::create(&state.pool, Owner::User(user.id), kiosk_ttl(&state)).await?;
-                jar.add(ctx.kiosk_cookie(KIOSK_COOKIE, token, SameSite::Strict))
-            } else {
-                jar
-            };
+                let target = unlocked_url(&state, user.id, &token);
+                let jar = jar.add(ctx.kiosk_cookie(KIOSK_COOKIE, token, SameSite::Strict));
+                return Ok((jar, Redirect::to(&target)).into_response());
+            }
             Ok((jar, Redirect::to(&format!("/u/{}", user.id))).into_response())
         }
         Err(e) => {
@@ -320,8 +373,9 @@ async fn pin_submit(
                 sessions::delete(&state.pool, old.value()).await?;
             }
             let token = sessions::create(&state.pool, Owner::User(id), kiosk_ttl(&state)).await?;
+            let target = unlocked_url(&state, id, &token);
             let jar = jar.add(ctx.kiosk_cookie(KIOSK_COOKIE, token, SameSite::Strict));
-            return Ok((jar, Redirect::to(&format!("/u/{id}"))).into_response());
+            return Ok((jar, Redirect::to(&target)).into_response());
         }
         PinCheck::Wrong => ctx.t.t("pin-wrong"),
         PinCheck::Locked => ctx.t.tn("pin-locked", "minutes", users::PIN_LOCK_MINUTES),
@@ -531,7 +585,7 @@ async fn user_page(
     headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<Response, AppError> {
-    let user = guard!(state, jar, headers, id);
+    guard!(state, ctx, jar, headers, id => user);
     let ctx = ctx
         .for_user(&user, &state.locales)
         .with_idle(state.settings().idle_timeout_secs);
@@ -659,7 +713,7 @@ async fn buy(
     headers: HeaderMap,
     Path((id, article_id)): Path<(i64, i64)>,
 ) -> Result<Response, AppError> {
-    let user = guard!(state, jar, headers, id);
+    guard!(state, ctx, jar, headers, id => user);
     let ctx = ctx.for_user(&user, &state.locales);
     do_purchase(&state, ctx, user, article_id).await
 }
@@ -677,7 +731,7 @@ async fn scan(
     Path(id): Path<i64>,
     Form(form): Form<ScanForm>,
 ) -> Result<Response, AppError> {
-    let user = guard!(state, jar, headers, id);
+    guard!(state, ctx, jar, headers, id => user);
     let ctx = ctx.for_user(&user, &state.locales);
     let code = articles::normalize_barcode(&form.code);
     match articles::find_by_barcode(&state.pool, &code).await? {
@@ -706,7 +760,7 @@ async fn deposit(
     Path(id): Path<i64>,
     Form(form): Form<DepositForm>,
 ) -> Result<Response, AppError> {
-    let user = guard!(state, jar, headers, id);
+    guard!(state, ctx, jar, headers, id => user);
     let ctx = ctx.for_user(&user, &state.locales);
     let flash = match money::parse_cents(&form.amount) {
         Err(_) => Flash::error(ctx.t.t("error-amount-invalid")),
@@ -745,7 +799,7 @@ async fn undo(
     headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<Response, AppError> {
-    let user = guard!(state, jar, headers, id);
+    guard!(state, ctx, jar, headers, id => user);
     let ctx = ctx.for_user(&user, &state.locales);
     let flash = match ledger::undo_last(
         &state.pool,
@@ -850,7 +904,7 @@ async fn history(
     headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<Response, AppError> {
-    let user = guard!(state, jar, headers, id);
+    guard!(state, ctx, jar, headers, id => user);
     // Etwas mehr Zeit zum Lesen
     let ctx = ctx
         .for_user(&user, &state.locales)
@@ -867,7 +921,7 @@ async fn settings(
     headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<Response, AppError> {
-    let _user = guard!(state, jar, headers, id);
+    guard!(state, ctx, jar, headers, id => _user);
     render_settings(&state, ctx, id, None).await
 }
 
@@ -889,7 +943,8 @@ async fn settings_pin(
     Path(id): Path<i64>,
     Form(form): Form<PinChangeForm>,
 ) -> Result<Response, AppError> {
-    let user = guard!(state, jar, headers, id);
+    guard!(state, ctx, jar, headers, id => user);
+    let mut ctx = ctx;
     let t = ctx.clone().for_user(&user, &state.locales).t;
     let result = if form.remove.is_some() {
         users::set_pin(&state.pool, id, None).await
@@ -903,11 +958,14 @@ async fn settings_pin(
         Ok(()) => {
             if form.remove.is_none() {
                 // Neue PIN: Gerät bleibt für diesen Benutzer entsperrt
-                if let Some(old) = jar.get(KIOSK_COOKIE) {
+                if let Some(old) = &ctx.kiosk_session {
+                    sessions::delete(&state.pool, old).await?;
+                } else if let Some(old) = jar.get(KIOSK_COOKIE) {
                     sessions::delete(&state.pool, old.value()).await?;
                 }
                 let token =
                     sessions::create(&state.pool, Owner::User(id), kiosk_ttl(&state)).await?;
+                ctx = ctx.with_kiosk_session(Some(token.clone()));
                 jar = jar.add(ctx.kiosk_cookie(KIOSK_COOKIE, token, SameSite::Strict));
             }
             Flash::ok(t.t(if form.remove.is_some() {
@@ -936,7 +994,7 @@ async fn settings_language(
     Path(id): Path<i64>,
     Form(form): Form<LanguageForm>,
 ) -> Result<Response, AppError> {
-    let _user = guard!(state, jar, headers, id);
+    guard!(state, ctx, jar, headers, id => _user);
     let lang = Some(form.language.as_str()).filter(|l| state.locales.is_available(l));
     users::set_language(&state.pool, id, lang).await?;
     let user = users::get(&state.pool, id)

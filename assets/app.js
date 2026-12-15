@@ -17,6 +17,29 @@
 
   var body = document.body;
 
+  // Eingebetteter Kiosk (z. B. in Home Assistant): Viele Browser speichern im
+  // iframe keine Cookies. Dann reicht der Server die PIN-Sitzung als
+  // data-kiosk-session herein, und wir hängen sie an Links, Formulare und
+  // htmx-Anfragen (als ?k= bzw. Header X-Kiosk-Session).
+  var kioskSession = body.dataset.kioskSession || "";
+  function withSession(url) {
+    if (!kioskSession || !url || url.charAt(0) !== "/" || url.charAt(1) === "/") return url;
+    if (!(url === "/" || url.indexOf("/u/") === 0)) return url;
+    if (/[?&]k=/.test(url)) return url;
+    return url + (url.indexOf("?") === -1 ? "?" : "&") + "k=" + encodeURIComponent(kioskSession);
+  }
+  if (kioskSession) {
+    document.querySelectorAll("a[href]").forEach(function (a) {
+      a.setAttribute("href", withSession(a.getAttribute("href")));
+    });
+    document.querySelectorAll("form[action]").forEach(function (f) {
+      f.setAttribute("action", withSession(f.getAttribute("action")));
+    });
+    document.addEventListener("htmx:configRequest", function (e) {
+      e.detail.headers["X-Kiosk-Session"] = kioskSession;
+    });
+  }
+
   /** Kurze Meldung unten am Bildschirm anzeigen. */
   function toast(text) {
     var el = document.getElementById("toast");
@@ -61,7 +84,7 @@
           if (search && search.value) { search.value = ""; applyFilter(); }
           resetIdle();
         } else {
-          location.href = "/";
+          location.href = withSession("/");
         }
       }, idleSeconds * 1000);
     };
