@@ -1,4 +1,4 @@
-# Baut das Docker-Image für amd64 und arm64 (Raspberry Pi).
+# Baut das Docker-Image für amd64 (linux/amd64).
 #   * Pull Request   -> nur bauen (Prüfung, dass der Container baut), kein Upload
 #   * Push auf main  -> bauen und als ghcr.io/<org>/cratetab:edge hochladen
 #   * Git-Tag v1.2.3 -> Tags "1.2.3", "1.2" und "latest"
@@ -44,7 +44,7 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: .
-          platforms: linux/amd64,linux/arm64
+          platforms: linux/amd64
           push: ${{ env.PUSH == 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
