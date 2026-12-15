@@ -489,7 +489,40 @@ details.card.history-month > summary {
 
 .narrow { max-width: 440px; margin: 0 auto; }
 .center { text-align: center; }
-.pin-form { display: grid; gap: 14px; margin-bottom: 16px; }
+/* PIN-Abfrage: schmal untereinander (kompakt), breit nebeneinander */
+.pin-layout {
+  display: grid;
+  grid-template-areas: "who" "form" "cancel";
+  gap: 12px;
+  max-width: 380px;
+  margin: 0 auto;
+}
+.pin-who { grid-area: who; display: flex; align-items: center; gap: 14px; }
+.pin-who h1 { margin: 0; font-size: 1.5rem; }
+.pin-who p { margin: 2px 0 0; color: var(--muted); }
+.pin-who .avatar-big { flex: none; width: 64px; height: 64px; font-size: 1.7rem; margin: 0; }
+.pin-form { grid-area: form; display: grid; gap: 10px; }
+.pin-form .pin-input { min-height: 52px; }
+.pin-form .key { min-height: 54px; }
+.pin-cancel { grid-area: cancel; justify-self: center; }
+@media (min-width: 640px) {
+  .pin-layout {
+    grid-template-areas: "who form" "cancel form";
+    grid-template-columns: 1fr minmax(280px, 340px);
+    grid-template-rows: 1fr auto;
+    column-gap: 40px;
+    max-width: 760px;
+    align-items: center;
+  }
+  .pin-who { flex-direction: column; text-align: center; align-self: end; }
+  .pin-who .avatar-big { width: 96px; height: 96px; font-size: 2.4rem; }
+  .pin-who h1 { font-size: 1.9rem; }
+  .pin-cancel { align-self: start; }
+}
+@media (max-height: 640px) {
+  .pin-form .key { min-height: 46px; font-size: 1.4rem; }
+  .pin-form .pin-input { min-height: 46px; }
+}
 
 /* --------------------------------------------------------------- Formulare */
 

@@ -36,7 +36,9 @@ pub async fn switch(
 
     // Auf einer Benutzerseite? Dann Sprache für diesen Benutzer merken.
     if let Some(user_id) = kiosk::user_id_from_path(&next)
-        && let Ok(Some(user)) = kiosk::authorized_user(&state, &jar, user_id).await
+        && let Ok(Some((user, _))) =
+            kiosk::authorized_user(&state, &jar, &axum::http::HeaderMap::new(), &next, user_id)
+                .await
         && let Err(e) = users::set_language(&state.pool, user.id, Some(&code)).await
     {
         tracing::warn!("Sprache für Benutzer {user_id} speichern: {e}");

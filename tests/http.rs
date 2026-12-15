@@ -887,3 +887,81 @@ async fn embedding_in_home_assistant() {
     assert!(cratetab::config::parse_frame_ancestors("ha.example.org").is_err());
     assert!(cratetab::config::parse_frame_ancestors("https://x; script-src *").is_err());
 }
+
+#[tokio::test]
+async fn embedded_kiosk_pin_without_cookies() {
+    let pool = db::connect_memory().await.unwrap();
+    let config = Config {
+        frame_ancestors: vec!["https://ha.example.org".into()],
+        database_path: std::env::temp_dir()
+            .join(format!("cratetab-embed-pin-{}", std::process::id())),
+        ..Config::default()
+    };
+    let state = cratetab::state_with_pool(config, pool).await.unwrap();
+    let app = web::router(state.clone());
+    let user = users::create(&state.pool, "Ben", Some("1234"))
+        .await
+        .unwrap();
+    let mate = articles::save(
+        &state.pool,
+        None,
+        &ArticleInput {
+            name: "Mate".into(),
+            price_cents: 150,
+            active: true,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+
+    // PIN richtig: Token steht zusätzlich in der URL (Browser im iframe ohne Cookies)
+    let r = send(&app, post(&format!("/u/{}/pin", user.id), "pin=1234", None)).await;
+    let location = r.location.unwrap();
+    let prefix = format!("/u/{}?k=", user.id);
+    assert!(location.starts_with(&prefix), "{location}");
+    let token = location[prefix.len()..].to_string();
+
+    // Seite ohne Cookie, nur mit ?k=
+    let r = send(&app, get(&location, None)).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(r.body.contains("Hallo Ben!"));
+    assert!(r.body.contains(&format!("data-kiosk-session=\"{token}\"")));
+
+    // htmx-Kauf mit Header statt Cookie
+    let req = Request::post(format!("/u/{}/buy/{mate}", user.id))
+        .header("hx-request", "true")
+        .header("x-kiosk-session", &token)
+        .body(Body::empty())
+        .unwrap();
+    let r = send(&app, req).await;
+    assert!(r.body.contains("Mate gebucht"), "{}", r.body);
+
+    // Falsches Token: zurück zur PIN
+    let r = send(&app, get(&format!("/u/{}?k=abcdef", user.id), None)).await;
+    assert_eq!(r.location, Some(format!("/u/{}/pin", user.id)));
+
+    // „Fertig“ (Startseite mit ?k=) beendet die Sitzung
+    send(&app, get(&format!("/?k={token}"), None)).await;
+    let r = send(&app, get(&location, None)).await;
+    assert_eq!(r.location, Some(format!("/u/{}/pin", user.id)));
+}
+
+#[tokio::test]
+async fn kiosk_token_in_url_ignored_without_embedding() {
+    let (app, state) = app().await;
+    let user = users::create(&state.pool, "Ben", Some("1234"))
+        .await
+        .unwrap();
+    let r = send(&app, post(&format!("/u/{}/pin", user.id), "pin=1234", None)).await;
+    assert_eq!(r.location, Some(format!("/u/{}", user.id)));
+    let cookie = r
+        .cookies
+        .iter()
+        .find(|c| c.starts_with("kiosk_session="))
+        .unwrap()
+        .clone();
+    let token = cookie.trim_start_matches("kiosk_session=");
+    let r = send(&app, get(&format!("/u/{}?k={token}", user.id), None)).await;
+    assert_eq!(r.location, Some(format!("/u/{}/pin", user.id)));
+}

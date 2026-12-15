@@ -194,6 +194,9 @@ pub struct PageCtx {
     pub secure: bool,
     /// Darf der Kiosk eingebettet werden (`CRATETAB_FRAME_ANCESTORS` gesetzt)?
     pub embeddable: bool,
+    /// Eingebetteter Kiosk: Sitzungs-Token, das app.js an Links und Anfragen
+    /// hängt, falls der Browser im iframe keine Cookies speichert.
+    pub kiosk_session: Option<String>,
     /// Kiosk-Seiten: nach so vielen Sekunden Inaktivität zurück zur Startseite
     pub idle_timeout: Option<u64>,
     /// Angemeldeter Admin (für die Navigation im Admin-Bereich)
@@ -218,6 +221,14 @@ impl PageCtx {
             && locales.is_available(lang)
         {
             self.t = Translator::new(locales.clone(), lang);
+        }
+        self
+    }
+
+    /// Merkt sich die Kiosk-Sitzung für die Seite (nur im eingebetteten Betrieb).
+    pub fn with_kiosk_session(mut self, token: Option<String>) -> Self {
+        if self.embeddable {
+            self.kiosk_session = token;
         }
         self
     }
@@ -300,6 +311,7 @@ impl FromRequestParts<AppState> for PageCtx {
             path,
             secure,
             embeddable: !state.config.frame_ancestors.is_empty(),
+            kiosk_session: None,
             idle_timeout: None,
             admin_name: None,
             version: assets::VERSION,

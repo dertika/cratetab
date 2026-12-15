@@ -19,6 +19,7 @@
       data-camera-unavailable="{{ ctx.t.t("camera-unavailable") }}"
       data-camera-insecure="{{ ctx.t.t("camera-insecure") }}"
       data-network-error="{{ ctx.t.t("error-network") }}"
+      {%- if let Some(k) = ctx.kiosk_session %} data-kiosk-session="{{ k }}"{% endif %}
       {% block body_attrs %}{% endblock %}>
   <header class="topbar">
     <a href="{% block home_link %}/{% endblock %}" class="brand">

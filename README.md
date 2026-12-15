@@ -422,11 +422,10 @@ Gut zu wissen:
 
 - **Gleiches Protokoll:** Läuft Home Assistant über HTTPS, muss Crate Tab ebenfalls über HTTPS
   erreichbar sein, sonst blockiert der Browser die Seite als „gemischte Inhalte“.
-- **PIN-Anmeldung:** Liegen Home Assistant und Crate Tab unter verschiedenen Domains,
-  schicken Browser Cookies im iframe nur mit, wenn Crate Tab über HTTPS läuft (der Reverse
-  Proxy muss `X-Forwarded-Proto: https` setzen). Crate Tab setzt die Kiosk-Cookies dann
-  passend (`SameSite=None; Partitioned`). Am einfachsten sind zwei Subdomains derselben Domain,
-  z. B. `ha.verein.de` und `getraenke.verein.de`. Mitglieder ohne PIN brauchen gar kein Cookie.
+- **PIN-Anmeldung:** Viele Browser, gerade die Home-Assistant-App auf Tablets und Handys,
+  speichern in eingebetteten Seiten keine Cookies. Im eingebetteten Betrieb reicht Crate Tab die
+  PIN-Sitzung deshalb zusätzlich über die Adresse (`?k=…`) und einen Header weiter. Die Sitzung
+  endet wie gewohnt mit „Fertig“ oder nach der Inaktivitätszeit.
 - **Kamera:** Das Scannen per Kamera funktioniert im iframe meist nicht, weil Home Assistant
   der eingebetteten Seite keinen Kamerazugriff erlaubt. Ein USB-Barcodescanner geht problemlos.
 - **Admin-Bereich:** Der Link öffnet sich im eingebetteten Betrieb in einem neuen Tab.
