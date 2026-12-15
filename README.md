@@ -70,7 +70,7 @@ Datumsangaben werden je Sprache formatiert (`1,50 €` / `€1.50` / `1,50 €`)
 
 **Technik:** Rust, Axum, SQLx + SQLite, Askama-Templates und htmx. Alle Assets stecken in der
 Programmdatei, es wird kein CDN genutzt. Das Layout ist responsiv und hat einen Dark Mode.
-Das Docker-Image gibt es für amd64 und arm64.
+Das Docker-Image gibt es für amd64.
 
 **Sicherheit und Daten:**
 - Beträge werden als Ganzzahl in Cent gespeichert.

@@ -8,8 +8,9 @@
 #      Das ist viel schneller als Emulation mit QEMU.
 #   2. Das Laufzeit-Image enthält nur die Binärdatei (distroless, ~30 MB).
 #
-# Multi-Arch-Build:
-#   docker buildx build --platform linux/amd64,linux/arm64 -t ghcr.io/dertika/cratetab .
+# Build (das veröffentlichte Image gibt es nur für amd64; arm64 lässt sich
+# bei Bedarf weiterhin mit --platform linux/arm64 lokal bauen):
+#   docker buildx build --platform linux/amd64 -t ghcr.io/dertika/cratetab .
 
 ARG RUST_VERSION=1
 
