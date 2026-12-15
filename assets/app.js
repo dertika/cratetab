@@ -487,6 +487,35 @@
   }
   document.addEventListener("htmx:afterSwap", showPurchase);
 
+  // Overlays (z. B. „?“ neben dem Titel): eigenes Fenster statt <dialog>/popover,
+  // damit es auch auf älteren Tablet-Browsern auf- und zugeht.
+  var overlayOpener = null;
+  function closeOverlay(ov) {
+    if (!ov || ov.hidden) return;
+    ov.hidden = true;
+    if (overlayOpener) { overlayOpener.focus(); overlayOpener = null; }
+  }
+  document.addEventListener("click", function (e) {
+    var opener = e.target.closest("[data-overlay-open]");
+    if (opener) {
+      var ov = document.getElementById(opener.dataset.overlayOpen);
+      if (!ov) return;
+      e.preventDefault();
+      overlayOpener = opener;
+      ov.hidden = false;
+      var btn = ov.querySelector("[data-overlay-close]");
+      if (btn) btn.focus();
+      return;
+    }
+    var open = e.target.closest("[data-overlay]");
+    if (!open) return;
+    // Schließen per Knopf oder Tippen auf den abgedunkelten Hintergrund
+    if (e.target === open || e.target.closest("[data-overlay-close]")) closeOverlay(open);
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") closeOverlay(document.querySelector("[data-overlay]:not([hidden])"));
+  });
+
   // Netzwerkfehler bei htmx-Anfragen sichtbar machen
   document.addEventListener("htmx:sendError", function () {
     toast(body.dataset.networkError);

@@ -48,6 +48,9 @@ pub struct Config {
     pub max_image_bytes: usize,
     /// Admin-Anmeldung über OpenID Connect (z. B. Keycloak), wenn konfiguriert
     pub oidc: Option<OidcConfig>,
+    /// Seiten, die den Kiosk in einem iframe einbetten dürfen (z. B. Home Assistant).
+    /// Leer = Einbetten verboten.
+    pub frame_ancestors: Vec<String>,
 }
 
 /// Zugangsdaten für den OIDC-Anbieter.
@@ -141,6 +144,7 @@ impl Default for Config {
             seed_demo: false,
             max_image_bytes: 2 * 1024 * 1024,
             oidc: None,
+            frame_ancestors: Vec::new(),
         }
     }
 }
@@ -165,12 +169,43 @@ fn parse_amount(name: &str, value: &str) -> Result<i64> {
     parse_cents(value).map_err(|e| anyhow::anyhow!("{name}: „{value}“: {e}"))
 }
 
+/// Liest `CRATETAB_FRAME_ANCESTORS`: Adressen wie `https://ha.example.org`
+/// oder `http://192.168.1.10:8123`, getrennt durch Leerzeichen oder Komma.
+pub fn parse_frame_ancestors(value: &str) -> Result<Vec<String>> {
+    value
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            let s = s.trim_end_matches('/');
+            let rest = s
+                .strip_prefix("https://")
+                .or_else(|| s.strip_prefix("http://"));
+            match rest {
+                Some(host)
+                    if !host.is_empty()
+                        && host
+                            .chars()
+                            .all(|c| c.is_ascii_alphanumeric() || ".-:*[]".contains(c)) =>
+                {
+                    Ok(s.to_string())
+                }
+                _ => bail!(
+                    "CRATETAB_FRAME_ANCESTORS: „{s}“ ist keine Adresse wie https://ha.example.org"
+                ),
+            }
+        })
+        .collect()
+}
+
 impl Config {
     /// Baut die Konfiguration aus den Umgebungsvariablen; nicht gesetzte Werte
     /// bekommen die Vorgaben aus [`Config::default`].
     pub fn from_env() -> Result<Self> {
         let mut c = Config::default();
 
+        if let Some(v) = var("CRATETAB_FRAME_ANCESTORS") {
+            c.frame_ancestors = parse_frame_ancestors(&v)?;
+        }
         if let Some(v) = var("CRATETAB_CLUB_NAME") {
             c.club_name = v;
         }

@@ -211,7 +211,11 @@ async fn kiosk_purchase_flow_with_pin() {
     assert!(r.body.contains("Rückgängig"));
     // Kaufbestätigung als Dialog mit Artikel und Preis
     assert!(r.body.contains("data-purchase"), "{}", r.body);
-    assert!(r.body.contains("class=\"purchase-name\">Mate<"), "{}", r.body);
+    assert!(
+        r.body.contains("class=\"purchase-name\">Mate<"),
+        "{}",
+        r.body
+    );
     assert!(r.body.contains("− 1,50 €"), "{}", r.body);
 
     // Per Barcode kaufen, unbekannter Barcode
@@ -829,4 +833,57 @@ async fn kiosk_history_grouped_by_month() {
     assert!(r.body.contains("November 2026") && r.body.contains("October 2026"));
     assert!(r.body.contains("Spent €3.20"), "{}", r.body);
     assert!(r.body.contains("Topped up €20.00"));
+}
+
+#[tokio::test]
+async fn embedding_in_home_assistant() {
+    // Standard: Einbetten verboten
+    let (app, _) = app().await;
+    let res = app.clone().oneshot(get("/", None)).await.unwrap();
+    let csp = res.headers()[header::CONTENT_SECURITY_POLICY]
+        .to_str()
+        .unwrap();
+    assert!(csp.contains("frame-ancestors 'none'"), "{csp}");
+
+    // Mit CRATETAB_FRAME_ANCESTORS: erlaubt, Kiosk-Cookies gehen im iframe mit
+    let pool = db::connect_memory().await.unwrap();
+    let config = Config {
+        frame_ancestors: cratetab::config::parse_frame_ancestors(
+            "https://ha.example.org, http://192.168.1.10:8123/",
+        )
+        .unwrap(),
+        database_path: std::env::temp_dir().join(format!("cratetab-embed-{}", std::process::id())),
+        ..Config::default()
+    };
+    let state = cratetab::state_with_pool(config, pool).await.unwrap();
+    let app = web::router(state);
+    let res = app.clone().oneshot(get("/", None)).await.unwrap();
+    let csp = res.headers()[header::CONTENT_SECURITY_POLICY]
+        .to_str()
+        .unwrap();
+    assert!(
+        csp.contains("frame-ancestors 'self' https://ha.example.org http://192.168.1.10:8123;"),
+        "{csp}"
+    );
+    let body =
+        String::from_utf8_lossy(&res.into_body().collect().await.unwrap().to_bytes()).into_owned();
+    assert!(body.contains(r#"href="/admin" class="muted-link" target="_blank""#));
+
+    let req = Request::get("/lang/en?next=/")
+        .header("x-forwarded-proto", "https")
+        .body(Body::empty())
+        .unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    let cookie = res.headers()[header::SET_COOKIE].to_str().unwrap();
+    assert!(cookie.contains("SameSite=None"), "{cookie}");
+    assert!(cookie.contains("Partitioned"), "{cookie}");
+    assert!(cookie.contains("Secure"), "{cookie}");
+
+    // Ohne HTTPS bleibt es bei Lax (SameSite=None verlangt Secure)
+    let res = app.oneshot(get("/lang/en?next=/", None)).await.unwrap();
+    let cookie = res.headers()[header::SET_COOKIE].to_str().unwrap();
+    assert!(cookie.contains("SameSite=Lax"), "{cookie}");
+
+    assert!(cratetab::config::parse_frame_ancestors("ha.example.org").is_err());
+    assert!(cratetab::config::parse_frame_ancestors("https://x; script-src *").is_err());
 }

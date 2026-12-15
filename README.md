@@ -25,6 +25,7 @@ besteht aus **einer einzigen Programmdatei** mit **einer SQLite-Datei** als Date
 - [Reverse Proxy mit HTTPS](#reverse-proxy-mit-https)
 - [Admin-Anmeldung mit Keycloak (OIDC)](#admin-anmeldung-mit-keycloak-oidc)
 - [Kiosk auf dem Raspberry Pi](#kiosk-auf-dem-raspberry-pi)
+- [Kiosk in Home Assistant einbetten](#kiosk-in-home-assistant-einbetten)
 - [Backup und Wiederherstellung](#backup-und-wiederherstellung)
 - [Update](#update)
 - [Umzug von fnordcredit](#umzug-von-fnordcredit)
@@ -143,6 +144,7 @@ Korrekturen im Admin-Bereich sind von Minimal- und Höchstguthaben ausgenommen.
 | `CRATETAB_OIDC_CLIENT_SECRET` | – | Client-Secret (alternativ `CRATETAB_OIDC_CLIENT_SECRET_FILE` mit Pfad zu einer Datei) |
 | `CRATETAB_PUBLIC_URL` | – | Öffentliche Adresse von Crate Tab, z. B. `https://getraenke.example.org` (nötig für OIDC) |
 | `CRATETAB_OIDC_NAME` | `Keycloak` | Name auf dem Button „Anmelden mit …“ |
+| `CRATETAB_FRAME_ANCESTORS` | – | Seiten, die den Kiosk in einem iframe zeigen dürfen, z. B. `https://ha.example.org` (siehe [Home Assistant](#kiosk-in-home-assistant-einbetten)). Ohne Angabe ist Einbetten verboten |
 | `CRATETAB_OIDC_CA_FILE` | – | Eigenes CA-Zertifikat (PEM), falls Keycloak kein öffentlich vertrauenswürdiges Zertifikat hat |
 
 Beträge dürfen mit Komma oder Punkt geschrieben werden (`-10`, `-7,50`, `100.00`).
@@ -390,6 +392,44 @@ Zum Verlassen des Kiosk-Modus `Alt+F4` drücken (mit angeschlossener Tastatur) o
 
 Tipp: Der Kiosk springt nach `CRATETAB_IDLE_TIMEOUT` Sekunden ohne Eingabe zur Startseite. Dort
 endet die PIN-Sitzung, damit niemand auf fremde Rechnung bucht, wenn jemand „Fertig“ vergisst.
+
+## Kiosk in Home Assistant einbetten
+
+Crate Tab läuft auch als Karte oder Seitenleisten-Eintrag in Home Assistant, etwa auf einem
+Wandtablet mit dem HA-Dashboard. Aus Sicherheitsgründen verbietet Crate Tab das Einbetten
+standardmäßig. Die Adresse, unter der Home Assistant aufgerufen wird, muss deshalb erlaubt
+werden:
+
+```bash
+CRATETAB_FRAME_ANCESTORS="https://ha.example.org"
+```
+
+Mehrere Adressen werden durch Leerzeichen getrennt, z. B. zusätzlich
+`http://homeassistant.local:8123`. Danach Crate Tab neu starten.
+
+In Home Assistant eine **Webseiten-Karte** anlegen:
+
+```yaml
+type: iframe
+url: https://getraenke.example.org/
+aspect_ratio: 75%
+```
+
+Oder als eigener Eintrag in der Seitenleiste: *Einstellungen → Dashboards → Dashboard
+hinzufügen → Webseite*.
+
+Gut zu wissen:
+
+- **Gleiches Protokoll:** Läuft Home Assistant über HTTPS, muss Crate Tab ebenfalls über HTTPS
+  erreichbar sein, sonst blockiert der Browser die Seite als „gemischte Inhalte“.
+- **PIN-Anmeldung:** Liegen Home Assistant und Crate Tab unter verschiedenen Domains,
+  schicken Browser Cookies im iframe nur mit, wenn Crate Tab über HTTPS läuft (der Reverse
+  Proxy muss `X-Forwarded-Proto: https` setzen). Crate Tab setzt die Kiosk-Cookies dann
+  passend (`SameSite=None; Partitioned`). Am einfachsten sind zwei Subdomains derselben Domain,
+  z. B. `ha.verein.de` und `getraenke.verein.de`. Mitglieder ohne PIN brauchen gar kein Cookie.
+- **Kamera:** Das Scannen per Kamera funktioniert im iframe meist nicht, weil Home Assistant
+  der eingebetteten Seite keinen Kamerazugriff erlaubt. Ein USB-Barcodescanner geht problemlos.
+- **Admin-Bereich:** Der Link öffnet sich im eingebetteten Betrieb in einem neuen Tab.
 
 ## Backup und Wiederherstellung
 

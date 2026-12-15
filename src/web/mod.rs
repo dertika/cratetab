@@ -87,7 +87,10 @@ pub fn router(state: AppState) -> Router {
         .route("/health", get(health))
         .fallback(not_found)
         .layer(middleware::from_fn(check_origin))
-        .layer(middleware::from_fn(security_headers))
+        .layer(middleware::from_fn_with_state(
+            content_security_policy(&state.config.frame_ancestors),
+            security_headers,
+        ))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }
@@ -138,21 +141,31 @@ async fn check_origin(req: Request, next: Next) -> Response {
     next.run(req).await
 }
 
+/// Content-Security-Policy. Einbetten in fremde Seiten (iframe) ist nur für die
+/// in `CRATETAB_FRAME_ANCESTORS` genannten Adressen erlaubt, z. B. Home Assistant.
+pub fn content_security_policy(frame_ancestors: &[String]) -> HeaderValue {
+    let ancestors = if frame_ancestors.is_empty() {
+        "'none'".to_string()
+    } else {
+        format!("'self' {}", frame_ancestors.join(" "))
+    };
+    let csp = format!(
+        "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; \
+         style-src 'self'; script-src 'self'; frame-ancestors {ancestors}; base-uri 'self'; \
+         form-action 'self'"
+    );
+    HeaderValue::from_str(&csp)
+        .unwrap_or_else(|_| HeaderValue::from_static("default-src 'self'; frame-ancestors 'none'"))
+}
+
 /// Setzt Sicherheits-Header für alle Antworten.
 ///
 /// Die Content-Security-Policy erlaubt nur Skripte und Styles vom eigenen
 /// Server – deshalb steht im HTML kein Inline-JavaScript.
-async fn security_headers(req: Request, next: Next) -> Response {
+async fn security_headers(State(csp): State<HeaderValue>, req: Request, next: Next) -> Response {
     let mut res = next.run(req).await;
     let h = res.headers_mut();
-    h.insert(
-        header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static(
-            "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; \
-             style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'self'; \
-             form-action 'self'",
-        ),
-    );
+    h.insert(header::CONTENT_SECURITY_POLICY, csp);
     h.insert(
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
@@ -179,6 +192,8 @@ pub struct PageCtx {
     pub path: String,
     /// Läuft die Anfrage über HTTPS (laut Reverse Proxy)?
     pub secure: bool,
+    /// Darf der Kiosk eingebettet werden (`CRATETAB_FRAME_ANCESTORS` gesetzt)?
+    pub embeddable: bool,
     /// Kiosk-Seiten: nach so vielen Sekunden Inaktivität zurück zur Startseite
     pub idle_timeout: Option<u64>,
     /// Angemeldeter Admin (für die Navigation im Admin-Bereich)
@@ -211,6 +226,26 @@ impl PageCtx {
     pub fn with_idle(mut self, secs: u64) -> Self {
         self.idle_timeout = Some(secs);
         self
+    }
+
+    /// Cookie für Kiosk-Seiten, die auch eingebettet laufen (z. B. in Home Assistant).
+    /// Im iframe einer anderen Website schicken Browser `Strict`/`Lax`-Cookies nicht
+    /// mit; dort braucht es `SameSite=None` (nur über HTTPS erlaubt) und
+    /// `Partitioned`, damit Browser ohne Drittanbieter-Cookies es trotzdem annehmen.
+    /// POST-Anfragen schützt weiterhin die Origin-Prüfung.
+    pub fn kiosk_cookie(
+        &self,
+        name: &'static str,
+        value: String,
+        same_site: SameSite,
+    ) -> Cookie<'static> {
+        if self.embeddable && self.secure {
+            let mut c = self.cookie(name, value, SameSite::None);
+            c.set_partitioned(true);
+            c
+        } else {
+            self.cookie(name, value, same_site)
+        }
     }
 
     /// Erzeugt ein Cookie mit sicheren Standardwerten.
@@ -264,6 +299,7 @@ impl FromRequestParts<AppState> for PageCtx {
             club_name: settings.club_name,
             path,
             secure,
+            embeddable: !state.config.frame_ancestors.is_empty(),
             idle_timeout: None,
             admin_name: None,
             version: assets::VERSION,

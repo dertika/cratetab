@@ -143,7 +143,7 @@ async fn home(
     let jar = match jar.get(KIOSK_COOKIE) {
         Some(c) => {
             sessions::delete(&state.pool, c.value()).await?;
-            jar.remove(ctx.cookie(KIOSK_COOKIE, String::new(), SameSite::Strict))
+            jar.remove(ctx.kiosk_cookie(KIOSK_COOKIE, String::new(), SameSite::Strict))
         }
         None => jar,
     };
@@ -220,7 +220,7 @@ async fn register(
             let jar = if user.has_pin() {
                 let token =
                     sessions::create(&state.pool, Owner::User(user.id), kiosk_ttl(&state)).await?;
-                jar.add(ctx.cookie(KIOSK_COOKIE, token, SameSite::Strict))
+                jar.add(ctx.kiosk_cookie(KIOSK_COOKIE, token, SameSite::Strict))
             } else {
                 jar
             };
@@ -320,7 +320,7 @@ async fn pin_submit(
                 sessions::delete(&state.pool, old.value()).await?;
             }
             let token = sessions::create(&state.pool, Owner::User(id), kiosk_ttl(&state)).await?;
-            let jar = jar.add(ctx.cookie(KIOSK_COOKIE, token, SameSite::Strict));
+            let jar = jar.add(ctx.kiosk_cookie(KIOSK_COOKIE, token, SameSite::Strict));
             return Ok((jar, Redirect::to(&format!("/u/{id}"))).into_response());
         }
         PinCheck::Wrong => ctx.t.t("pin-wrong"),
@@ -908,7 +908,7 @@ async fn settings_pin(
                 }
                 let token =
                     sessions::create(&state.pool, Owner::User(id), kiosk_ttl(&state)).await?;
-                jar = jar.add(ctx.cookie(KIOSK_COOKIE, token, SameSite::Strict));
+                jar = jar.add(ctx.kiosk_cookie(KIOSK_COOKIE, token, SameSite::Strict));
             }
             Flash::ok(t.t(if form.remove.is_some() {
                 "pin-removed"

@@ -114,9 +114,22 @@ main {
   cursor: pointer;
 }
 .name-help:hover, .name-help:focus-visible { color: var(--text); border-color: var(--primary); }
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 88px 16px 16px;
+  overflow-y: auto;
+  background: rgb(0 0 0 / 40%);
+  animation: pop-fade-in 0.15s ease-out;
+}
+.overlay[hidden] { display: none; }
 .name-info {
-  max-width: min(440px, calc(100vw - 32px));
-  margin: 88px auto auto;
+  width: min(440px, 100%);
+  margin: 0;
   padding: 20px 22px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -124,7 +137,6 @@ main {
   color: var(--text);
   box-shadow: var(--shadow);
 }
-.name-info::backdrop { background: rgb(0 0 0 / 30%); }
 .name-info p { margin: 0 0 12px; line-height: 1.45; }
 .name-info-title { font-weight: 800; font-size: 1.15rem; }
 .name-info .btn { margin-top: 4px; }
