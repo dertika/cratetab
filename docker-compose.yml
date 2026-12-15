@@ -41,4 +41,6 @@ services:
       # CRATETAB_OIDC_ISSUER: "https://sso.example.org/realms/verein"
       # CRATETAB_OIDC_CLIENT_ID: "cratetab"
       # CRATETAB_OIDC_CLIENT_SECRET: "…"
+      # Kiosk in Home Assistant einbetten (siehe README):
+      # CRATETAB_FRAME_ANCESTORS: "https://ha.example.org"
       # Weitere Optionen: siehe README, Abschnitt „Konfiguration“

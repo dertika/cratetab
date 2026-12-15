@@ -42,7 +42,7 @@ pub async fn switch(
         tracing::warn!("Sprache für Benutzer {user_id} speichern: {e}");
     }
 
-    let mut cookie = ctx.cookie(LANG_COOKIE, code, SameSite::Lax);
+    let mut cookie = ctx.kiosk_cookie(LANG_COOKIE, code, SameSite::Lax);
     cookie.set_max_age(cookie::time::Duration::days(365));
     (jar.add(cookie), Redirect::to(&next)).into_response()
 }

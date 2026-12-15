@@ -7,6 +7,7 @@
  *   4. Kamera-Scanner (BarcodeDetector oder lokal ausgeliefertes zxing)
  *   5. Ziffernblock für Touchscreens
  *   6. Kleinkram: Rückgängig-Knopf ausblenden, Bestätigungsdialoge, Auto-Submit
+ *   7. Kaufbestätigung mit „Katsching“ (Sound per Web Audio, ohne Audiodatei)
  *
  * Wegen der Content-Security-Policy gibt es kein Inline-JavaScript im HTML;
  * Texte und Einstellungen kommen über data-Attribute am <body>.
@@ -380,6 +381,139 @@
   // Auswahlfelder, die sofort absenden (z. B. Jahr in der Statistik)
   document.querySelectorAll("select[data-autosubmit]").forEach(function (sel) {
     sel.addEventListener("change", function () { sel.form.submit(); });
+  });
+
+  // -------------------------------------------------------------------------
+  // 7. Kaufbestätigung und Kassensound
+  // -------------------------------------------------------------------------
+
+  // Browser erlauben Ton erst nach einer Berührung. Den AudioContext legen wir
+  // deshalb bei der ersten Eingabe an, dann klingt es auch nach einem Kamera-Scan.
+  var audioCtx = null;
+  function audio() {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    if (!audioCtx) audioCtx = new AC();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    return audioCtx;
+  }
+  ["pointerdown", "keydown"].forEach(function (ev) {
+    document.addEventListener(ev, function unlock() {
+      if (document.querySelector("[data-scan-url]")) audio();
+      document.removeEventListener(ev, unlock, true);
+    }, true);
+  });
+
+  /** Kurzes Rauschen (die Mechanik der Kasse). */
+  function noiseBurst(ac, out, t, dur, freq, gain) {
+    var len = Math.ceil(ac.sampleRate * dur);
+    var buf = ac.createBuffer(1, len, ac.sampleRate);
+    var data = buf.getChannelData(0);
+    for (var i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+    var src = ac.createBufferSource();
+    src.buffer = buf;
+    var bp = ac.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.value = freq;
+    bp.Q.value = 1.2;
+    var g = ac.createGain();
+    g.gain.value = gain;
+    src.connect(bp); bp.connect(g); g.connect(out);
+    src.start(t);
+  }
+
+  /** Ein glockenartiger Ton aus mehreren Teiltönen. */
+  function bell(ac, out, t, base, gain, decay) {
+    [[1, 1], [2.76, 0.5], [5.4, 0.25], [8.93, 0.12]].forEach(function (p) {
+      var o = ac.createOscillator();
+      o.type = "sine";
+      o.frequency.value = base * p[0];
+      var g = ac.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(gain * p[1], t + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + decay / p[0] * 1.5);
+      o.connect(g); g.connect(out);
+      o.start(t);
+      o.stop(t + decay * 1.6);
+    });
+  }
+
+  /** „Ka-tsching!“: Schublade klackt, Glocke klingelt, Münzen klimpern. */
+  function katsching() {
+    var ac = audio();
+    if (!ac) return;
+    var t = ac.currentTime + 0.02;
+    var out = ac.createGain();
+    out.gain.value = 0.6;
+    out.connect(ac.destination);
+
+    // „Ka“: zwei kurze mechanische Klacks
+    noiseBurst(ac, out, t, 0.05, 1800, 1.2);
+    noiseBurst(ac, out, t + 0.055, 0.07, 900, 1.0);
+
+    // „Tsching“: helle Glocke, leicht verstimmt doppelt angeschlagen
+    bell(ac, out, t + 0.11, 1568, 0.35, 1.1);
+    bell(ac, out, t + 0.12, 2093, 0.28, 1.0);
+    noiseBurst(ac, out, t + 0.11, 0.25, 7000, 0.35);
+
+    // Münzen
+    for (var i = 0; i < 5; i++) {
+      bell(ac, out, t + 0.28 + i * 0.06 + Math.random() * 0.03,
+           3000 + Math.random() * 2500, 0.06, 0.25);
+    }
+  }
+
+  /** Zeigt die Kaufbestätigung aus <template data-purchase> an. */
+  function showPurchase() {
+    var tpl = document.querySelector("template[data-purchase]");
+    if (!tpl) return;
+    var pop = tpl.content.firstElementChild.cloneNode(true);
+    tpl.remove();
+    var old = document.querySelector("body > .purchase-pop");
+    if (old) old.remove();
+    document.body.appendChild(pop);
+    katsching();
+    if (navigator.vibrate) navigator.vibrate([30, 40, 60]);
+
+    var closed = false;
+    function close() {
+      if (closed) return;
+      closed = true;
+      pop.classList.add("closing");
+      setTimeout(function () { pop.remove(); }, 260);
+    }
+    pop.addEventListener("click", close);
+    setTimeout(close, 2200);
+  }
+  document.addEventListener("htmx:afterSwap", showPurchase);
+
+  // Overlays (z. B. „?“ neben dem Titel): eigenes Fenster statt <dialog>/popover,
+  // damit es auch auf älteren Tablet-Browsern auf- und zugeht.
+  var overlayOpener = null;
+  function closeOverlay(ov) {
+    if (!ov || ov.hidden) return;
+    ov.hidden = true;
+    if (overlayOpener) { overlayOpener.focus(); overlayOpener = null; }
+  }
+  document.addEventListener("click", function (e) {
+    var opener = e.target.closest("[data-overlay-open]");
+    if (opener) {
+      var ov = document.getElementById(opener.dataset.overlayOpen);
+      if (!ov) return;
+      e.preventDefault();
+      overlayOpener = opener;
+      ov.hidden = false;
+      var btn = ov.querySelector("[data-overlay-close]");
+      if (btn) btn.focus();
+      return;
+    }
+    var open = e.target.closest("[data-overlay]");
+    if (!open) return;
+    // Schließen per Knopf oder Tippen auf den abgedunkelten Hintergrund
+    if (e.target === open || e.target.closest("[data-overlay-close]")) closeOverlay(open);
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") closeOverlay(document.querySelector("[data-overlay]:not([hidden])"));
   });
 
   // Netzwerkfehler bei htmx-Anfragen sichtbar machen

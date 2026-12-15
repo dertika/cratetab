@@ -35,6 +35,6 @@
 {% endif %}
 
 <footer class="kiosk-footer">
-  <a href="/admin" class="muted-link">{{ ctx.t.t("admin-link") }}</a>
+  <a href="/admin" class="muted-link"{% if ctx.embeddable %} target="_blank" rel="noopener"{% endif %}>{{ ctx.t.t("admin-link") }}</a>
 </footer>
 {% endblock %}
