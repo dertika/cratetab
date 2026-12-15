@@ -10,6 +10,30 @@
   {%- if let Some(flash) = status.flash %}
   <div class="flash flash-{{ flash.kind }}" role="status">{{ flash.text }}</div>
   {%- endif %}
+  {%- if let Some(p) = status.purchase %}
+  {#- Kaufbestätigung: app.js zeigt den Inhalt als Dialog und spielt den Kassensound -#}
+  <template data-purchase>
+    <div class="purchase-pop" role="dialog" aria-modal="true" aria-label="{{ ctx.t.t("purchase-pop-title") }}">
+      <div class="purchase-card">
+        <div class="purchase-media">
+          {%- if let Some(url) = p.image_url %}
+          <img src="{{ url }}" alt="" class="purchase-img">
+          {%- else %}
+          <span class="purchase-img placeholder c{{ p.article_id % 8 }}" aria-hidden="true">🥤</span>
+          {%- endif %}
+          <span class="purchase-check" aria-hidden="true">✓</span>
+        </div>
+        <p class="purchase-title">{{ ctx.t.t("purchase-pop-title") }}</p>
+        <p class="purchase-name">{{ p.name }}</p>
+        <p class="purchase-price">− {{ ctx.t.money(p.price_cents) }}</p>
+        <p class="purchase-balance{% if status.is_negative() %} negative{% endif %}">
+          {{ ctx.t.t("balance-label") }}: <strong>{{ ctx.t.money(status.balance_cents) }}</strong>
+        </p>
+        <p class="purchase-cheers">{{ ctx.t.t("purchase-pop-cheers") }}</p>
+      </div>
+    </div>
+  </template>
+  {%- endif %}
   {%- if let Some(undo) = status.undo %}
   <button type="button" class="btn btn-undo" hx-post="/u/{{ user.id }}/undo" hx-target="#status" hx-swap="outerHTML"
           hx-disabled-elt="this" data-expires-in="{{ undo.seconds_left }}">

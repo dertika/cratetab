@@ -369,6 +369,16 @@ pub struct StatusView {
     pub min_balance_cents: i64,
     pub flash: Option<Flash>,
     pub undo: Option<UndoView>,
+    /// Gerade gekaufter Artikel: wird im Kiosk groß als Bestätigung gezeigt
+    pub purchase: Option<PurchaseView>,
+}
+
+/// Bestätigung nach einem Kauf: Artikel mit Bild und Preis.
+pub struct PurchaseView {
+    pub article_id: i64,
+    pub name: String,
+    pub price_cents: i64,
+    pub image_url: Option<String>,
 }
 
 impl StatusView {
@@ -510,6 +520,7 @@ async fn status_view(
         min_balance_cents: state.settings().min_balance_cents,
         flash,
         undo,
+        purchase: None,
     })
 }
 
@@ -556,7 +567,19 @@ async fn respond_status(
     user: User,
     flash: Flash,
 ) -> Result<Response, AppError> {
-    let status = status_view(state, &ctx.t, user.id, Some(flash)).await?;
+    respond_status_with(state, ctx, user, flash, None).await
+}
+
+/// Wie [`respond_status`], optional mit Kaufbestätigung.
+async fn respond_status_with(
+    state: &AppState,
+    ctx: PageCtx,
+    user: User,
+    flash: Flash,
+    purchase: Option<PurchaseView>,
+) -> Result<Response, AppError> {
+    let mut status = status_view(state, &ctx.t, user.id, Some(flash)).await?;
+    status.purchase = purchase;
     let recent = recent_rows(state, &ctx.t, user.id).await?;
     Ok(render(&StatusTemplate {
         ctx,
@@ -598,20 +621,35 @@ async fn do_purchase(
     article_id: i64,
 ) -> Result<Response, AppError> {
     let min = state.settings().min_balance_cents;
-    let flash = match ledger::purchase(&state.pool, user.id, article_id, min).await {
+    let (flash, purchase) = match ledger::purchase(&state.pool, user.id, article_id, min).await {
         Ok(tx) => {
-            let name = articles::get(&state.pool, article_id, ctx.t.lang())
-                .await?
-                .map(|a| a.name)
+            let article = articles::get(&state.pool, article_id, ctx.t.lang()).await?;
+            let name = article
+                .as_ref()
+                .map(|a| a.name.clone())
+                .or(tx.article_name.clone())
                 .unwrap_or_default();
+            let price_cents = -tx.amount_cents;
             let mut args = FluentArgs::new();
-            args.set("article", name);
-            args.set("price", ctx.t.money(-tx.amount_cents));
-            Flash::ok(ctx.t.ta("purchase-ok", Some(&args)))
+            args.set("article", name.clone());
+            args.set("price", ctx.t.money(price_cents));
+            let purchase = PurchaseView {
+                article_id,
+                name,
+                price_cents,
+                image_url: article.as_ref().and_then(|a| a.image_url()),
+            };
+            (
+                Flash::ok(ctx.t.ta("purchase-ok", Some(&args))),
+                Some(purchase),
+            )
         }
-        Err(e) => Flash::error(ledger_error_text(&ctx.t, &e, min).ok_or(e)?),
+        Err(e) => (
+            Flash::error(ledger_error_text(&ctx.t, &e, min).ok_or(e)?),
+            None,
+        ),
     };
-    respond_status(state, ctx, user, flash).await
+    respond_status_with(state, ctx, user, flash, purchase).await
 }
 
 async fn buy(

@@ -209,6 +209,10 @@ async fn kiosk_purchase_flow_with_pin() {
     assert!(r.body.contains("Mate gebucht"));
     assert!(r.body.contains("3,50 €"));
     assert!(r.body.contains("Rückgängig"));
+    // Kaufbestätigung als Dialog mit Artikel und Preis
+    assert!(r.body.contains("data-purchase"), "{}", r.body);
+    assert!(r.body.contains("class=\"purchase-name\">Mate<"), "{}", r.body);
+    assert!(r.body.contains("− 1,50 €"), "{}", r.body);
 
     // Per Barcode kaufen, unbekannter Barcode
     let r = send(
@@ -231,6 +235,7 @@ async fn kiosk_purchase_flow_with_pin() {
     )
     .await;
     assert!(r.body.contains("Unbekannter Barcode 123456789"));
+    assert!(!r.body.contains("data-purchase"));
 
     // Rückgängig
     let r = send(
